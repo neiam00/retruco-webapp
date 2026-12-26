@@ -1,0 +1,63 @@
+<svg viewBox="0 0 248 154" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <g id="leaf" fill="#e5a534" stroke="#30241a" stroke-width="2.5" stroke-linejoin="round">
+      <path d="M104 135Q47 131 26 76Q40 132 104 140Z" />
+      <path d="M83 131Q57 126 60 99Q79 110 83 131M62 121Q40 107 47 83Q63 99 62 121M44 102Q28 83 36 65Q51 80 44 102M33 85Q14 76 18 48Q35 59 33 85M92 136Q79 151 52 141Q69 130 92 136M63 126Q40 138 25 117Q43 115 63 126M42 108Q20 114 8 91Q26 93 42 108M31 89Q11 87 6 68Q23 72 31 89"/>
+      <path d="M32 75Q29 64 22 60M44 92L38 72M60 111L49 89M79 124L64 105M81 138L61 141M55 126L33 120M34 105L17 98M23 84L11 73" fill="none" stroke="#ffdc74" stroke-width="3"/>
+    </g>
+    <g id="handle" stroke-linejoin="round" stroke="#351d1b" stroke-width="4" fill="#eca52a">
+      <path d="M92 35Q58 21 54 41C44 77 89 73 96 91L103 78Q95 69 78 63C54 52 61 29 86 45L87 52Q71 51 76 43Q59 45 69 57Q83 68 98 56Z"/>
+      <path d="M58 50Q55 29 82 36M75 67L88 73" fill="none" stroke="#ffeb87" stroke-width="3"/>
+    </g>
+    <path id="spark" d="M0-13 3-3 11 0 3 3 0 13-3 3-11 0-3-3Z"/>
+  </defs>
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <path d="m124 0 9 29 32-23-2 24 39-12-17 38 37-2-25 28 37 4-44 20 16 12-51 4H99l-46 1 14-13-48-19 34-3-21-43 33 8-21-29 45 13-5-26 29 18Z" fill="#d99827" opacity=".72"/>
+    <circle cx="124" cy="75" r="67" fill="#fbc456" stroke="#53271e" stroke-width="4"/>
+    <circle cx="124" cy="75" r="63" fill="#b53523" stroke="#ffe68c" stroke-width="2"/>
+    <circle cx="124" cy="75" r="55" fill="none" stroke="#f05b35" stroke-dasharray="3 6" stroke-width="10"/>
+    <use href="#leaf"/><use href="#leaf" transform="translate(248) scale(-1 1)"/>
+    <use href="#handle"/><use href="#handle" transform="translate(248) scale(-1 1)"/>
+    <g stroke="#361f1a" stroke-width="4" fill="#e79c22">
+      <path d="M116 88h16l-2 18 25 24H93l25-24Z"/>
+      <path d="M79 26h90q-4 67-45 74Q85 94 79 26Z" fill="#ffc440"/>
+      <path d="M77 22h94q6 4 0 11H77q-6-6 0-11Z" fill="#ffe576"/>
+      <path d="M82 41h84l-2 11H84z" fill="#f36929"/>
+      <path d="M118 98h12q10 2 4 11h-20q-6-9 4-11Z" fill="#fbc444"/>
+      <path d="M103 118h42l9 13H94Z" fill="#ffc347"/>
+      <path d="M91 129h66l6 15-3 4H88l-3-4Z" fill="#754026"/>
+      <path d="M102 133h44v10h-44Z" stroke-width="2" fill="#f7b939"/>
+    </g>
+    <path d="M86 56q4 19 18 29-10-17-10-29zM89 37h7M99 126l6-6h9l-3 6Z" fill="#fff0a8"/>
+    <path d="M164 34h-17l-1 5h17zm-5 21h-14q-5 33-24 41c24-3 35-26 38-41m-26 64 8 8h8l-7-8Z" fill="#d68018"/>
+    <path d="M103 72l9-7 6 6 6-13 6 13 7-6 8 7-8 11h-27Z" fill="#a83520" stroke="#4a281a" stroke-width="2.5"/>
+    <path d="M114 79h20m-20 59h20M83 26h31" fill="none" stroke="#fff3b9" stroke-width="3"/>
+    <path d="M101 47h49" stroke="#ffdf56" stroke-width="4" stroke-dasharray="1 6"/>
+    <!-- Perico on the handle -->
+    <g stroke="#132c27" stroke-linejoin="round">
+      <path d="M177 63l18 45 3-28 14 18-12-53Z" fill="#08815e" stroke-width="3"/>
+      <path d="M201 30q6 15-6 33l-7 10-10-11q-13-11-9-30-4-8 0-17l-7-5 10 1-3-8 11 6q24-3 21 21Z" fill="#69bc56" stroke-width="4"/>
+      <path d="M182 9q-14 4-12 17l7 4 13-3 2-10Z" fill="#ffcb37" stroke="none"/>
+      <path d="M173 24q-17-5-19 9-1 6 5 12 1-8 15-9l4-7Z" fill="#ff8134" stroke-width="3"/>
+      <path d="M159 28q6-4 11-1" stroke="#ffdb63" stroke-width="3"/>
+      <path d="M164 37q4 8 11 0l-1-5Z" fill="#f2bd57" stroke-width="2.5"/>
+      <circle cx="181" cy="22" r="7" fill="#ffefbc" stroke-width="2"/>
+      <circle cx="180" cy="22" r="3" fill="#0b1e20"/>
+      <circle cx="181" cy="20" r="1.2" stroke="none" fill="#fff"/>
+      <path d="M176 41q6 5 12 4l-3 20-13-16Z" fill="#f7e064" stroke="none"/>
+      <path d="M201 30q-5-8-12 0-14 14 6 31l11 9-4-13 7 4-1-11Z" fill="#168a62" stroke-width="3"/>
+      <path d="M190 38q-1 8 8 13m-3-16 7 10" fill="none" stroke="#93d457" stroke-width="3"/>
+      <path d="M172 62q-7 1-5 10m10-11q-7 2-4 10m10-11q-6 2-4 8" fill="none" stroke-width="7"/>
+      <path d="M172 62q-7 1-5 8m10-9q-7 2-4 8m10-9q-6 2-4 7" fill="none" stroke="#ffaf35" stroke-width="3.5"/>
+    </g>
+    <g fill="#ffec96">
+      <use href="#spark" x="48" y="24"/>
+      <use href="#spark" x="226" y="37"/>
+      <use href="#spark" transform="translate(74 87) scale(.85)"/>
+      <use href="#spark" transform="translate(173 100) scale(.68)"/>
+      <use href="#spark" transform="translate(115 25) scale(.85)"/>
+      <use href="#spark" transform="translate(19 31) scale(.53)"/>
+      <use href="#spark" transform="translate(152 11) scale(.5)"/>
+    </g>
+  </g>
+</svg>

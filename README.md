@@ -93,8 +93,8 @@ loads the exports and card atlas from `static/table3d/` when entering 3D.
 Use the wardrobe before taking a seat or in a waiting room. The server saves
 changes for guests and registered players. Filling the last seat starts play.
 
-To rebuild the artwork from its drawing and modeling scripts, run these from
-the frontend root with Python and Blender 5.3 installed:
+To rebuild the artwork, install the frontend dependencies and run these from
+the frontend root with Python, Node.js and Blender 5.3 on your path:
 
 ```sh
 python3 artwork/cards/draw.py
@@ -102,9 +102,29 @@ pnpm cards:build
 blender --background --python artwork/table3d/build.py
 ```
 
-The first step redraws the editable SVG faces. The second produces the Classic
-images and the 3D atlas and checks both horizontal suit markings. The Blender
-script uses that atlas to build the editable deck alongside the room and rig.
+The first step draws two versions of each face in one editable SVG. They share
+the illustration, with larger corner numbers for the angled 3D view. The second
+step builds the Classic images and 3D atlas and checks the numbers and suit
+markings at both ends of each print. Blender packs that atlas into the editable
+deck and player preview.
+For the [El Perico](DESIGN.md#3d-art-direction) set, Blender calls
+`artwork/table3d/prints.mjs` to draw the wall prints, wood grain, sky,
+ridges and felt with Sharp. The textures are packed into the scene and web export.
+The valley and cable car paths are built in Blender. In `src/lib/table3d/`,
+`seat-motion.ts` sets each model's posture and habits. `deck-motion.ts`
+coordinates the riffle, cut, bottom deal and pickup with the rig. The cutter
+sees the submitted split. Other seats see an even split because the public
+event omits the cut point. The server determines the hands in every view.
+`card-play.ts` drives a played card and its hand until release.
+`collection.ts` uses the cards still on the table and in each player's grip
+to gather the piles during the result pause. The outgoing dealer collects
+the vira and stock. The incoming dealer squares all forty cards in the
+starting position for the next riffle.
+The sleeve and hand shading is stored on the player mesh. The renderer adds the linen
+weave and projects the card shadows from the overhead lamp.
+
+To rebuild just the room or the character, append `-- room` or `-- player`
+to the Blender command.
 
 Development and preview builds default to 3D. The production Pages build on
 `master` defaults to Classic until the mobile release check passes. Set
@@ -115,8 +135,10 @@ For the release check, run a full 2v2 table with voice and a browser CPU seat
 for 20 minutes on a physical budget Android phone in Chrome and an older
 iPhone in Safari. Record cold load time, animation frame intervals, touch
 errors, and whether the same hand remains playable after graphics context
-loss. All 3D quality settings target 60 fps during motion. The renderer draws
-only when the scene needs an update. Both mobile presets cap the render device
+loss. All 3D quality settings target 60 fps during play and camera motion.
+Quiet matches use less frequent frames for breathing, blinks and glances.
+Idle drawing stops when the tab is hidden, the match is paused or reduced
+motion is enabled. Both mobile presets cap the render device
 pixel ratio at 1. Exercise portrait at 360 CSS pixels and landscape, including
 a canto interrupting card selection and a pegado.
 

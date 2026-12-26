@@ -1,13 +1,13 @@
 """Shared drawing primitives and pigments for the Retruco engraved baraja."""
 from math import cos, pi, sin
 
-INK = '#2d2620'
+INK = '#191815'
 PAPER = '#fff'
-GOLD, PALE, OCHRE = '#f6c738', '#fff08a', '#bd841f'
-RED, CRIMSON = '#d53024', '#922b21'
-BLUE, SKY, NAVY = '#1485af', '#80d3e1', '#185778'
-GREEN, LEAF, DARK = '#238544', '#93ab2b', '#245434'
-SKIN, BLUSH, WHITE = '#fbdfb0', '#c99270', '#fff9df'
+GOLD, PALE, OCHRE = '#ffdb22', '#fff587', '#be7212'
+RED, CRIMSON = '#e5251f', '#a21321'
+BLUE, SKY, NAVY = '#008ec8', '#68c9eb', '#064578'
+GREEN, LEAF, DARK = '#07884a', '#a1c524', '#034b32'
+SKIN, BLUSH, WHITE = '#fff6d9', '#c99270', '#fffef8'
 
 
 def p(d, fill='none', w=.46, stroke=INK):
@@ -53,10 +53,10 @@ def ribbon_text(text,x,y,size,color=PALE):
 
 
 DEFS="""<defs>
-<radialGradient id="coin-field" cx=".38" cy=".57" r=".72"><stop stop-color="#f0a029"/><stop offset=".42" stop-color="#f8c033"/><stop offset=".78" stop-color="#ffdb44"/><stop offset="1" stop-color="#f3bf29"/></radialGradient>
-<linearGradient id="red-enamel" x1="0" y1=".3" x2="1" y2=".55"><stop stop-color="#a62b26"/><stop offset=".21" stop-color="#dc3424"/><stop offset=".48" stop-color="#e6472a"/><stop offset=".73" stop-color="#d72724"/><stop offset="1" stop-color="#ac2826"/></linearGradient>
-<linearGradient id="gold" x1="0" y1=".2" x2="1" y2=".63"><stop stop-color="#d29c23"/><stop offset=".15" stop-color="#f4c337"/><stop offset=".38" stop-color="#ffe16b"/><stop offset=".59" stop-color="#f2bf2d"/><stop offset=".80" stop-color="#fbdb54"/><stop offset="1" stop-color="#d7a329"/></linearGradient>
-<linearGradient id="steel"><stop stop-color="#236582"/><stop offset=".25" stop-color="#7bd1e3"/><stop offset=".47" stop-color="#cdebee"/><stop offset=".52" stop-color="#49a8c6"/><stop offset="1" stop-color="#217599"/></linearGradient>
+<radialGradient id="coin-field" cx=".25" cy=".62" r=".64"><stop stop-color="#f49435"/><stop offset=".24" stop-color="#ffbd2c"/><stop offset=".52" stop-color="#ffdd37"/><stop offset="1" stop-color="#ffda23"/></radialGradient>
+<linearGradient id="red-enamel" x1="0" y1=".3" x2="1" y2=".55"><stop stop-color="#991c27"/><stop offset=".21" stop-color="#dc1622"/><stop offset=".48" stop-color="#ee3520"/><stop offset=".73" stop-color="#de171e"/><stop offset="1" stop-color="#ac1828"/></linearGradient>
+<linearGradient id="gold" x1="0" y1=".2" x2="1" y2=".63"><stop stop-color="#d79b0e"/><stop offset=".15" stop-color="#ffcf1b"/><stop offset=".38" stop-color="#ffed4d"/><stop offset=".59" stop-color="#ffdf10"/><stop offset=".80" stop-color="#fff373"/><stop offset="1" stop-color="#e9b719"/></linearGradient>
+<linearGradient id="steel"><stop stop-color="#065181"/><stop offset=".25" stop-color="#2ebcee"/><stop offset=".47" stop-color="#d6f6fe"/><stop offset=".52" stop-color="#1782c3"/><stop offset="1" stop-color="#0764a5"/></linearGradient>
 <linearGradient id="stick"><stop stop-color="#185c37"/><stop offset=".23" stop-color="#2d9c4f"/><stop offset=".48" stop-color="#83bf48"/><stop offset=".72" stop-color="#27964d"/><stop offset="1" stop-color="#1b5e38"/></linearGradient>
 <linearGradient id="redwood"><stop stop-color="#a22921"/><stop offset=".35" stop-color="#df4931"/><stop offset=".6" stop-color="#f2663b"/><stop offset="1" stop-color="#b62e25"/></linearGradient>
 </defs>"""

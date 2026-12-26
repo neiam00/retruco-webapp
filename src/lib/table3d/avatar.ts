@@ -1,10 +1,20 @@
 import * as THREE from 'three';
 import { asset } from '$app/paths';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { finishPortrait } from './lighting.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import type { Appearance } from '#lib/appearance.js';
 import { damp, seatDistance, type LookAngles } from './camera.js';
-import { gripBindPitch, gripTransferDuration, type CardGrip, type HandGrips } from './hand-fan.js';
+import type { Handling, DeckGrip } from './deck-motion.js';
+import type { Reach } from './card-play.js';
+import { character, SeatMotion } from './seat-motion.js';
+import {
+  gripBindPitch,
+  gripTransferDuration,
+  type CardGrip,
+  type FanStyle,
+  type HandGrips,
+} from './hand-fan.js';
 
 export interface AvatarAsset {
   scene: THREE.Group;
@@ -14,7 +24,19 @@ export interface AvatarAsset {
 export interface TableAvatar {
   object: THREE.Group;
   play(name: string, duration?: number): void;
-  update(dt: number, head?: LookAngles, mouth?: number, grips?: HandGrips, animate?: boolean): void;
+  fanStyle(animate: boolean): FanStyle;
+  update(
+    dt: number,
+    head?: LookAngles,
+    mouth?: number,
+    grips?: HandGrips,
+    animate?: boolean,
+    liveLook?: boolean,
+    reach?: Reach,
+    handling?: Handling,
+  ): void;
+  truco(yaw?: number): void;
+  watchPlay(yaw: number): void;
   setAppearance(appearance: Appearance): void;
   firstPerson(enabled: boolean): void;
   resetGrip(): void;
@@ -22,10 +44,13 @@ export interface TableAvatar {
   dispose(): void;
 }
 
-export const skinColors = [0xf4c69f, 0xdba87c, 0xb98154, 0xa16446, 0x7a4b36, 0x523527];
+export const skinColors = [0xffcfad, 0xdca27f, 0xc08865, 0xab7152, 0x855139, 0x563125];
 const nailHighlight = new THREE.Color(0xffd5c5);
-const shirts = [0xd8caaa, 0x7c4139, 0x1d5c50, 0x4c605e, 0xa48640, 0x263851, 0x73617a, 0xc2aa80];
-const hairColors = [0x33251d, 0x241c18, 0x322720, 0x211d1c];
+const cheekTint = new THREE.Color(0xba7a6e);
+const lipTint = new THREE.Color(0xc6a3a0);
+const rouge = new THREE.Color(0xd78382);
+const shirts = [0xe5c491, 0xac4131, 0x267670, 0x416083, 0xda8a29, 0x233552, 0x81536c, 0xc68d57];
+const hairColors = [0x271d22, 0x29232b, 0x172032, 0x171928];
 const partNames = {
   base: ['Head0', 'Head1', 'Head2', 'Head3'],
   body: ['Body0', 'Body1', 'Body2', 'Body3'],
@@ -51,6 +76,12 @@ const wrist = new THREE.Vector3();
 const wristDirection = new THREE.Vector3();
 const wristTarget = new THREE.Vector3();
 const elbowBend = new THREE.Vector3();
+const bendPlane = new THREE.Vector3();
+const pinchPoint = new THREE.Vector3();
+const palmAxis = new THREE.Vector3();
+const forearmAxis = new THREE.Vector3();
+const wristDelta = new THREE.Quaternion();
+const neutral = new THREE.Quaternion();
 const curlAngles = {
   IndexCurl: 0.26,
   MiddleCurl: 0.4,
@@ -66,6 +97,7 @@ function bindArm(model: THREE.Object3D, side: 'L' | 'R') {
   const hand = joint('Hand');
   const grip = joint('Grip');
   const thumb = joint('Thumb');
+  const fingers = joint('Fingers');
   if (!upper || !forearm || !hand || !grip) return;
   const forearmInverse = forearm.getWorldQuaternion(new THREE.Quaternion()).invert();
   const curls = Object.entries(curlAngles).flatMap(([name, angle]) => {
@@ -79,11 +111,19 @@ function bindArm(model: THREE.Object3D, side: 'L' | 'R') {
     hand,
     grip,
     curls,
-    joints: [upper, forearm, hand, ...(thumb ? [thumb] : []), ...curls.map(({ node }) => node)].map(
-      (node) => ({ node, base: node.quaternion.clone() }),
-    ),
+    joints: [
+      upper,
+      forearm,
+      hand,
+      ...(thumb ? [thumb] : []),
+      ...(fingers ? [fingers] : []),
+      ...curls.map(({ node }) => node),
+    ].map((node) => ({ node, base: node.quaternion.clone() })),
     shoulderAxis: forearm.position.clone().normalize(),
     elbowAxis: hand.position.clone().normalize(),
+    bindWristInverse: hand.quaternion.clone().invert(),
+    palmAxis: (fingers ?? grip).position.clone().normalize(),
+    pinchAxis: grip.position.clone().normalize(),
     upperLength: forearm.position.length(),
     forearmLength: hand.position.length(),
     lowerAxis: xAxis.clone().applyQuaternion(forearmInverse),
@@ -93,11 +133,20 @@ function bindArm(model: THREE.Object3D, side: 'L' | 'R') {
       .invert()
       .multiply(hand.getWorldQuaternion(new THREE.Quaternion())),
     thumb,
+    fingers,
+    thumbBind: thumb?.quaternion.clone(),
+    fingersBind: fingers?.quaternion.clone(),
+    fingerAxis:
+      fingers && xAxis.clone().applyQuaternion(fingers.getWorldQuaternion(inverse).invert()),
     thumbAxis: thumb && paperUp.clone().applyQuaternion(thumb.getWorldQuaternion(inverse).invert()),
     holding: 0,
     gesturing: 0,
+    resting: 0,
     index: -1,
     transfer: 1,
+    fromRail: false,
+    gestureLift: 0,
+    twist: 0,
     contact: new THREE.Vector3(),
     from: new THREE.Vector3(),
     orientation: new THREE.Quaternion(),
@@ -107,6 +156,17 @@ function bindArm(model: THREE.Object3D, side: 'L' | 'R') {
 
 type Arm = NonNullable<ReturnType<typeof bindArm>>;
 
+// Peak lift above the rail in metres. Let the right hand lead the
+// conversation and give the two hands different arcs on a win.
+function gestureHeight(clip: string, left: boolean) {
+  if (clip === 'win') return left ? 0.128 : 0.194;
+  if (left) return 0;
+  if (clip === 'bid') return 0.108;
+  if (clip === 'decline') return 0.058;
+  if (clip === 'accept') return 0.034;
+  return 0;
+}
+
 function poseArm(
   arm: Arm,
   object: THREE.Object3D,
@@ -114,47 +174,104 @@ function poseArm(
   gesture: boolean,
   dt: number,
   snap: boolean,
+  reach?: Reach,
+  tap = 0,
+  work?: DeckGrip,
+  overTable = 0,
 ) {
+  const outward = arm.side === 'L' ? 1 : -1;
+  const raised = THREE.MathUtils.smoothstep(arm.gestureLift, 0.01, 0.12);
+  const opening = work ? work.open * work.weight : (reach?.open ?? raised * 0.96);
   const { upper, forearm, hand } = arm;
-  const amount = target?.amount ?? 0;
-  arm.gesturing = snap ? Number(gesture) : damp(arm.gesturing, Number(gesture), dt, 30);
+  const returning = reach?.back ?? 0;
+  const amount = reach ? 1 - returning * (1 - (target?.amount ?? 0)) : (target?.amount ?? 0);
+  arm.gesturing = snap || reach ? Number(gesture) : damp(arm.gesturing, Number(gesture), dt, 30);
   if (Math.abs(arm.gesturing - Number(gesture)) < 0.002) arm.gesturing = Number(gesture);
   const holding = amount * (1 - arm.gesturing);
-  arm.holding = snap ? holding : damp(arm.holding, holding, dt, 36);
+  arm.holding =
+    snap || (reach && (returning > 0 || arm.holding > 0.97))
+      ? holding
+      : damp(arm.holding, holding, dt, 36);
   if (Math.abs(arm.holding - holding) < 0.002) arm.holding = holding;
 
+  // At release the card continues independently. The same wrist then
+  // recovers to a surviving card, the rail or the relaxed animation.
+  const rest = target;
+  if (reach) target = reach.grip;
   if (target && amount > 0) {
-    if (snap || arm.index < 0) arm.transfer = 1;
-    else if (arm.index !== target.index) {
+    if (snap || arm.index === -1) arm.transfer = 1;
+    else if (!returning && arm.index !== target.index) {
+      arm.fromRail = arm.index === -2;
       arm.from.copy(arm.contact);
       arm.fromOrientation.copy(arm.orientation);
       arm.transfer = 0;
     }
     arm.index = target.index;
-    arm.transfer = Math.min(1, arm.transfer + dt / gripTransferDuration);
+    // The first frame may follow a long idle interval. Only elapsed time
+    // since the play began counts toward the hand crossing to the fan.
+    const acrossRail = arm.fromRail || target.index === -2;
+    if (reach && arm.transfer < 1) arm.transfer = reach.take;
+    else arm.transfer = Math.min(1, arm.transfer + dt / (acrossRail ? 0.23 : gripTransferDuration));
     const ease = arm.transfer * arm.transfer * (3 - 2 * arm.transfer);
     // The rig faces +Z. Scene slots use +Z toward the seated player.
     arm.contact.set(-target.x, target.y, seatDistance - target.z).lerp(arm.from, 1 - ease);
+    // Arc above the rim when taking a card or setting a free hand down.
+    if (acrossRail && arm.transfer < 1)
+      arm.contact.y += (reach ? 0.019 : 0.046) * Math.sin(ease * Math.PI);
     arm.orientation
       .setFromEuler(paperEuler.set(-target.pitch, 0, -target.roll))
       .multiply(arm.paperToHand)
       .slerp(arm.fromOrientation, 1 - ease);
+    if (work) {
+      // Roll the whole grip around its line of contact, then take the
+      // shortest turn from the resting palm to that finished orientation.
+      paperRotation
+        .setFromEuler(paperEuler.set(-work.pitch, 0, -work.roll))
+        .multiply(arm.paperToHand);
+      if (work.pronation)
+        paperRotation.multiply(
+          adjustment.setFromAxisAngle(arm.pinchAxis, outward * work.pronation),
+        );
+      arm.orientation.slerp(paperRotation, work.weight);
+    }
+    if (returning && rest?.amount) {
+      arm.contact.lerp(wristTarget.set(-rest.x, rest.y, seatDistance - rest.z), returning);
+      paperRotation
+        .setFromEuler(paperEuler.set(-rest.pitch, 0, -rest.roll))
+        .multiply(arm.paperToHand);
+      arm.orientation.slerp(paperRotation, returning);
+      arm.index = rest.index;
+    }
   }
 
   const relaxed = (1 - arm.holding) * (1 - arm.gesturing);
-  const outward = arm.side === 'L' ? 1 : -1;
+  const rail = rest?.index === -2 ? (reach ? returning : 1 - (work?.weight ?? 0)) : 0;
+  arm.resting = snap ? rail : damp(arm.resting, rail, dt, 32);
+  const resting = arm.resting * arm.holding;
   forearm.quaternion.multiply(
     adjustment.setFromAxisAngle(arm.outwardAxis, 0.42 * outward * relaxed),
   );
   forearm.quaternion.multiply(adjustment.setFromAxisAngle(arm.lowerAxis, 0.12 * relaxed));
   forearm.quaternion.multiply(adjustment.setFromAxisAngle(yAxis, 1.14 * outward * relaxed));
   hand.quaternion.multiply(adjustment.setFromAxisAngle(yAxis, 0.55 * outward * relaxed));
+  const knuckles = 0.32 * opening - 0.245 * resting * (1 - raised);
+  if (knuckles && arm.fingers && arm.fingerAxis)
+    arm.fingers.quaternion.multiply(adjustment.setFromAxisAngle(arm.fingerAxis, knuckles));
   if (arm.thumb && arm.thumbAxis)
     arm.thumb.quaternion.multiply(
-      adjustment.setFromAxisAngle(arm.thumbAxis, 0.17 * outward * relaxed),
+      adjustment.setFromAxisAngle(
+        arm.thumbAxis,
+        outward * (0.17 * relaxed - 0.26 * resting * (1 - raised) - 0.39 * opening),
+      ),
     );
-  for (const { node, angle } of arm.curls)
-    node.quaternion.multiply(adjustment.setFromAxisAngle(xAxis, angle * relaxed));
+  for (const [finger, { node, angle }] of arm.curls.entries()) {
+    // Leave a loose curve in the little and ring fingers. The index taps
+    // independently while the heel of the hand stays on the rail.
+    const curl =
+      angle * (relaxed + resting * (0.54 - raised * 0.3)) -
+      (finger === 0 ? tap * resting * 0.38 : 0);
+    node.quaternion.multiply(adjustment.setFromAxisAngle(xAxis, curl));
+  }
   if (!arm.holding) {
     if (amount === 0) arm.index = -1;
     return;
@@ -167,27 +284,59 @@ function poseArm(
   wrist.copy(hand.position).applyQuaternion(elbowRotation).add(elbow);
   wristRotation.copy(elbowRotation).multiply(hand.quaternion);
   object.getWorldQuaternion(paperRotation).multiply(arm.orientation);
-  object
-    .localToWorld(wristTarget.copy(arm.contact))
+  object.localToWorld(pinchPoint.copy(arm.contact));
+  wristTarget
+    .copy(pinchPoint)
     .sub(wristDirection.copy(arm.grip.position).applyQuaternion(paperRotation));
   wrist.lerp(wristTarget, arm.holding);
   wristRotation.slerp(paperRotation, arm.holding);
 
-  // Keep the upper- and forearm lengths fixed and take the elbow's bend plane
-  // from the animated rig, so the shoulders and cuffs follow naturally.
-  wristDirection.copy(wrist).sub(shoulder);
-  const distance = THREE.MathUtils.clamp(
-    wristDirection.length(),
-    Math.abs(arm.upperLength - arm.forearmLength) + 0.001,
-    arm.upperLength + arm.forearmLength - 0.001,
-  );
-  wristDirection.normalize();
-  elbowBend.copy(elbow).sub(shoulder);
-  elbowBend.addScaledVector(wristDirection, -elbowBend.dot(wristDirection)).normalize();
-  const along = (arm.upperLength ** 2 - arm.forearmLength ** 2 + distance ** 2) / (2 * distance);
-  const away = Math.sqrt(Math.max(0, arm.upperLength ** 2 - along ** 2));
-  elbow.copy(shoulder).addScaledVector(wristDirection, along).addScaledVector(elbowBend, away);
-  wrist.copy(shoulder).addScaledVector(wristDirection, distance);
+  // Solve the two bone chain at its original lengths. The elbow pole comes
+  // from the animated shoulder and stays fixed during the wrist correction.
+  bendPlane.copy(elbow).sub(shoulder);
+  if (overTable) {
+    // Spread the elbows as the chest comes over the rail. A vertical
+    // elbow pole would drive the forearms down through the wooden rim.
+    object.getWorldQuaternion(adjustment);
+    elbowBend.set(outward * 0.225, -0.034, 0).applyQuaternion(adjustment);
+    bendPlane.lerp(elbowBend, overTable);
+  }
+  for (let pass = 0; ; pass++) {
+    wristDirection.copy(wrist).sub(shoulder);
+    const distance = THREE.MathUtils.clamp(
+      wristDirection.length(),
+      Math.abs(arm.upperLength - arm.forearmLength) + 0.001,
+      arm.upperLength + arm.forearmLength - 0.001,
+    );
+    wristDirection.normalize();
+    elbowBend
+      .copy(bendPlane)
+      .addScaledVector(wristDirection, -bendPlane.dot(wristDirection))
+      .normalize();
+    const along = (arm.upperLength ** 2 - arm.forearmLength ** 2 + distance ** 2) / (2 * distance);
+    const away = Math.sqrt(Math.max(0, arm.upperLength ** 2 - along ** 2));
+    elbow.copy(shoulder).addScaledVector(wristDirection, along).addScaledVector(elbowBend, away);
+    wrist.copy(shoulder).addScaledVector(wristDirection, distance);
+
+    // At a flat pack the card plane would force a hooked wrist. Rotate
+    // about the pinch, not the wrist, then solve the elbow again.
+    // Keep the wrist supported all the way back to the rail, even
+    // after the fingers have released the last card.
+    if (pass === 2 || (!work && (!resting || arm.holding < 0.999))) break;
+    const limit = work
+      ? THREE.MathUtils.lerp(0.42, 0.57, work.weight)
+      : THREE.MathUtils.lerp(1.05, 0.42, resting);
+    forearmAxis.copy(wrist).sub(elbow).normalize();
+    palmAxis.copy(arm.palmAxis).applyQuaternion(wristRotation);
+    const flex = palmAxis.angleTo(forearmAxis);
+    if (flex < limit) break;
+    wristDelta.setFromUnitVectors(palmAxis, forearmAxis);
+    adjustment.copy(neutral).slerp(wristDelta, (1 - limit / flex) * 0.82);
+    wristRotation.premultiply(adjustment);
+    wrist
+      .copy(pinchPoint)
+      .sub(wristDirection.copy(arm.grip.position).applyQuaternion(wristRotation));
+  }
 
   inverse.copy(shoulderRotation).invert();
   elbowBend.copy(elbow).sub(shoulder).normalize().applyQuaternion(inverse);
@@ -199,14 +348,34 @@ function poseArm(
   wristDirection.copy(wrist).sub(elbow).normalize().applyQuaternion(inverse);
   adjustment.setFromUnitVectors(arm.elbowAxis, wristDirection);
   forearm.quaternion.multiply(adjustment);
-  hand.quaternion.copy(elbowRotation.multiply(adjustment).invert()).multiply(wristRotation);
+  elbowRotation.multiply(adjustment);
+  let twistTarget = 0;
+  if (work?.weight) {
+    // Share pronation with the forearm. Rotating about its length leaves
+    // the wrist centre in place, so the watch follows the palm's turn.
+    wristDelta.copy(elbowRotation).invert().multiply(wristRotation).multiply(arm.bindWristInverse);
+    const along = arm.elbowAxis.dot(forearmAxis.set(wristDelta.x, wristDelta.y, wristDelta.z));
+    const twist = 2 * Math.atan2(along * Math.sign(wristDelta.w), Math.abs(wristDelta.w));
+    twistTarget = THREE.MathUtils.clamp(twist * 0.7, -1.18, 1.18) * work.weight;
+  }
+  // Unwind the forearm gradually when the hand returns to its fan.
+  arm.twist = damp(arm.twist, twistTarget, dt, 30);
+  if (Math.abs(arm.twist) < 0.001) arm.twist = 0;
+  if (arm.twist) {
+    adjustment.setFromAxisAngle(arm.elbowAxis, arm.twist);
+    forearm.quaternion.multiply(adjustment);
+    elbowRotation.multiply(adjustment);
+  }
+  hand.quaternion.copy(elbowRotation.invert()).multiply(wristRotation);
 }
 
-export function loadAvatar(): Promise<AvatarAsset> {
-  return new GLTFLoader().loadAsync(asset('table3d/player.glb'));
+export async function loadAvatar(): Promise<AvatarAsset> {
+  const avatar = await new GLTFLoader().loadAsync(asset('table3d/player.glb'));
+  finishPortrait(avatar.scene);
+  return avatar;
 }
 
-export function createAvatar(asset: AvatarAsset, appearance: Appearance): TableAvatar {
+export function createAvatar(asset: AvatarAsset, appearance: Appearance, seat = 0): TableAvatar {
   const object = new THREE.Group();
   const model = clone(asset.scene);
   object.add(model);
@@ -240,9 +409,15 @@ export function createAvatar(asset: AvatarAsset, appearance: Appearance): TableA
       names.map((name) => model.getObjectByName(name)),
     ]),
   ) as Record<keyof typeof partNames, (THREE.Object3D | undefined)[]>;
+  const fringe = model.getObjectByName('Fringe');
+  function fitHair(hat: number) {
+    if (hat) fringe?.scale.set(0.85, 0.5, 0.85);
+    else fringe?.scale.setScalar(1);
+  }
   let firstPerson = false;
   let currentAppearance = appearance;
   const applyAppearance = (next: Appearance) => {
+    fitHair(next.hat);
     for (const mesh of meshes) {
       mesh.visible = !firstPerson || mesh.name === 'Arms' || mesh.parent?.name === 'Arms';
     }
@@ -255,26 +430,49 @@ export function createAvatar(asset: AvatarAsset, appearance: Appearance): TableA
           node.visible = !firstPerson && (part === 'body' ? next.base : next[part]) === index;
       }
     }
+    const skin = skinColors[next.skin] ?? skinColors[1];
+    const shirt = shirts[next.shirt] ?? shirts[0];
     for (const material of materials.values()) {
       if (!(material instanceof THREE.MeshStandardMaterial)) continue;
-      if (material.name === 'Skin') material.color.setHex(skinColors[next.skin] ?? skinColors[1]);
-      if (material.name === 'Nail')
-        material.color.setHex(skinColors[next.skin] ?? skinColors[1]).lerp(nailHighlight, 0.31);
-      if (material.name === 'Shirt') material.color.setHex(shirts[next.shirt] ?? shirts[0]);
+      if (material.name === 'Skin') material.color.setHex(skin);
+      if (material.name === 'Lip')
+        material.color.setHex(skin).multiply(next.base === 2 ? rouge : lipTint);
+      if (material.name === 'Cheek') material.color.setHex(skin).multiply(cheekTint);
+      if (material.name === 'Nail') material.color.setHex(skin).lerp(nailHighlight, 0.24);
+      if (material.name === 'Shirt') material.color.setHex(shirt);
+      if (material.name === 'Piping') material.color.setHex(shirt).multiplyScalar(0.33);
       if (material.name === 'Hair') material.color.setHex(hairColors[next.base] ?? hairColors[0]);
     }
   };
   applyAppearance(appearance);
 
   const head = model.getObjectByName('Head');
+  const chest = model.getObjectByName('Chest');
+  const chestBase = chest?.quaternion.clone();
+  const chestY = chest?.position.y ?? 0;
+  const motion = new SeatMotion(seat);
   const jaw = model.getObjectByName('Jaw');
-  const leftEye = model.getObjectByName('EyeL') ?? model.getObjectByName('Eye.L');
-  const rightEye = model.getObjectByName('EyeR') ?? model.getObjectByName('Eye.R');
+  const eyes = ['L', 'R'].map((side) => {
+    const joint = (name: string) =>
+      model.getObjectByName(name + side) ?? model.getObjectByName(`${name}.${side}`);
+    const eye = joint('Eye');
+    const iris = joint('Pupil');
+    const brow = joint('Brow');
+    return {
+      eye,
+      iris,
+      brow,
+      eyeY: eye?.position.y ?? 0,
+      wink: side === 'L' ? 'perica' : 'perico',
+      pupilOrigin: iris?.position.clone(),
+      browY: brow?.position.y ?? 0,
+    };
+  });
+  const lowerLip = model.getObjectByName('LowerLip');
+  const lipY = lowerLip?.position.y ?? 0;
   const tongue = model.getObjectByName('Tongue');
   const arms = [bindArm(model, 'L'), bindArm(model, 'R')].filter((arm) => arm !== undefined);
   const tongueBase = tongue?.position.x ?? 0;
-  const leftScale = leftEye?.scale.y ?? 1;
-  const rightScale = rightEye?.scale.y ?? 1;
   if (tongue) tongue.scale.setScalar(0);
   const headBase = head?.quaternion.clone();
   const jawBase = jaw?.quaternion.clone();
@@ -284,14 +482,27 @@ export function createAvatar(asset: AvatarAsset, appearance: Appearance): TableA
   const clips = new Map(asset.animations.map((clip) => [clip.name.toLowerCase(), clip]));
   const idleClip = clips.get('idle');
   const idle = idleClip && mixer.clipAction(idleClip).play();
+  const idleRate = 0.76 + seat * 0.09;
+  idle?.setEffectiveTimeScale(idleRate);
   let action: THREE.AnimationAction | undefined;
   let clipName = '';
   let actionTime = 0;
+  let actionDuration = 0;
   let signalTime = 0;
   let expression = '';
   let openness = 0;
   let snapGrip = true;
   let sharedSupport = 0;
+  const restingHand: CardGrip = {
+    x: 0.124,
+    y: 0.79,
+    z: 0.57,
+    roll: 1.62,
+    pitch: 0.65,
+    index: -2,
+    amount: 1,
+  };
+  const workingGrip: CardGrip = { ...restingHand, index: -1 };
   const sharedGrip: CardGrip = { x: 0, y: 0, z: 0, roll: 0, pitch: 0, index: -1, amount: 0 };
 
   function play(name: string, duration?: number) {
@@ -307,7 +518,7 @@ export function createAvatar(asset: AvatarAsset, appearance: Appearance): TableA
     next.fadeIn(0.12).play();
     action = next;
     clipName = name;
-    actionTime = duration ?? clip.duration;
+    actionTime = actionDuration = duration ?? clip.duration;
   }
 
   return {
@@ -327,9 +538,21 @@ export function createAvatar(asset: AvatarAsset, appearance: Appearance): TableA
       applyAppearance(next);
     },
     play,
+    fanStyle(animate) {
+      return animate ? motion.fan(currentAppearance.base) : character(currentAppearance.base).fan;
+    },
+    truco(yaw) {
+      motion.truco(yaw);
+    },
+    watchPlay(yaw) {
+      motion.watchPlay(yaw);
+    },
     firstPerson(enabled) {
       if (firstPerson === enabled) return;
       firstPerson = enabled;
+      // A moving elbow shifts the skin at the wrist even with a fixed
+      // pinch. Keep the selectable hand still between deliberate actions.
+      idle?.setEffectiveTimeScale(enabled ? 0 : idleRate);
       applyAppearance(currentAppearance);
     },
     resetGrip() {
@@ -338,11 +561,16 @@ export function createAvatar(asset: AvatarAsset, appearance: Appearance): TableA
       action = undefined;
       clipName = '';
       signalTime = 0;
+      sharedSupport = 0;
+      for (const arm of arms) arm.gestureLift = arm.twist = 0;
+      motion.reset();
+      openness = 0;
       snapGrip = true;
     },
-    update(dt, pose, mouth = 0, grips, animate = true) {
+    update(dt, pose, mouth = 0, grips, animate = true, liveLook = false, reach, handling) {
       // Restore the tracks' base before the mixer so procedural deltas never accumulate.
       if (head && headBase) head.quaternion.copy(headBase);
+      if (chest && chestBase) chest.quaternion.copy(chestBase);
       if (jaw && jawBase) jaw.quaternion.copy(jawBase);
       for (const { joints } of arms)
         for (const { node, base } of joints) node.quaternion.copy(base);
@@ -353,51 +581,191 @@ export function createAvatar(asset: AvatarAsset, appearance: Appearance): TableA
         clipName = '';
       }
       mixer.update(animate ? dt : 0);
-      const releasing = clipName === 'play' || clipName === 'fold' || clipName === 'deal';
-      const brace = releasing && grips?.left.amount && grips.right.amount ? 1 : 0;
+      // Every exported clip includes rest scales. Fit the fringe afterwards.
+      fitHair(currentAppearance.hat);
+      signalTime = Math.max(0, signalTime - dt);
+      const style = character(currentAppearance.base);
+      const acting =
+        animate && !firstPerson
+          ? motion.advance(
+              dt,
+              !!(grips?.left.amount || grips?.right.amount) && !clipName && !reach,
+              liveLook,
+              signalTime > 0,
+              currentAppearance.base,
+              !!reach || !!handling,
+            )
+          : undefined;
+      // Pose the torso first. The arm solver then keeps both thumbs at the
+      // card corners even as the shoulders rise or the player leans in.
+      const lean = handling?.lean ?? reach?.lean ?? 0;
+      // Hinge at the waist to reach a played card without lengthening
+      // the bones or forcing the far wrist through the table.
+      const overTable = handling?.reach ?? 0;
+      const bend = 0.245 + 0.46 * overTable;
+      const turn = handling?.turn ?? (reach?.side ?? 0) * 0.17;
+      const watching = liveLook || signalTime > 0 ? 0 : lean;
+      const forward = firstPerson ? 0 : style.lean + (acting?.lean ?? 0);
+      const shoulderTurn = firstPerson ? 0 : style.twist + (acting?.twist ?? 0);
+      if (chest && chestBase) {
+        chestBase.copy(chest.quaternion);
+        chest.position.y = chestY + (acting?.lift ?? 0);
+        chest.quaternion.multiply(
+          rotation.setFromEuler(
+            look.set(
+              THREE.MathUtils.lerp(forward, bend, lean),
+              THREE.MathUtils.lerp(shoulderTurn, turn, lean),
+              firstPerson ? 0 : style.slope * (1 - lean),
+            ),
+          ),
+        );
+      }
+      const releasing = clipName === 'fold' || clipName === 'deal';
+      const brace = releasing
+        ? 1
+        : reach
+          ? THREE.MathUtils.smoothstep(reach.take, 0, 0.68) * (1 - reach.back)
+          : 0;
       const snap = snapGrip || !animate;
       sharedSupport = snap ? brace : damp(sharedSupport, brace, dt, 30);
       let leftGrip = grips?.left;
-      if (grips && sharedSupport > 0.002 && leftGrip?.amount && grips.right.amount) {
-        const { left, right } = grips;
-        // Hold the overlapping lower corners with the left thumb while the
-        // other hand is busy placing or dealing a card.
-        const y = (left.y + right.y) / 2 - 0.006 * Math.cos(left.pitch);
-        const z = (left.z + right.z) / 2 - 0.006 * Math.sin(left.pitch);
-        sharedGrip.x = THREE.MathUtils.lerp(left.x, (left.x + right.x) / 2, sharedSupport);
-        sharedGrip.y = THREE.MathUtils.lerp(left.y, y, sharedSupport);
-        sharedGrip.z = THREE.MathUtils.lerp(left.z, z, sharedSupport);
-        sharedGrip.roll = left.roll * (1 - sharedSupport);
-        sharedGrip.pitch = left.pitch;
-        sharedGrip.index = left.index;
-        sharedGrip.amount = left.amount;
-        leftGrip = sharedGrip;
+      let rightGrip = grips?.right;
+      if (
+        leftGrip?.amount &&
+        rightGrip?.amount &&
+        leftGrip.index !== rightGrip.index &&
+        sharedSupport > 0.002
+      ) {
+        // Before a hand leaves, bring the other thumb across the shared
+        // lower corners so neither of the two remaining cards floats free.
+        const support = reach?.side === -1 ? rightGrip : leftGrip;
+        const y = (leftGrip.y + rightGrip.y) / 2 - 0.006 * Math.cos(support.pitch);
+        const z = (leftGrip.z + rightGrip.z) / 2 - 0.006 * Math.sin(support.pitch);
+        sharedGrip.x = THREE.MathUtils.lerp(
+          support.x,
+          (leftGrip.x + rightGrip.x) / 2,
+          sharedSupport,
+        );
+        sharedGrip.y = THREE.MathUtils.lerp(support.y, y, sharedSupport);
+        sharedGrip.z = THREE.MathUtils.lerp(support.z, z, sharedSupport);
+        sharedGrip.roll = THREE.MathUtils.lerp(
+          support.roll,
+          (leftGrip.roll + rightGrip.roll) / 2,
+          sharedSupport,
+        );
+        sharedGrip.pitch = support.pitch;
+        sharedGrip.index = support.index;
+        sharedGrip.amount = support.amount;
+        if (support === leftGrip) leftGrip = sharedGrip;
+        else rightGrip = sharedGrip;
       }
+      // Keep free hands under the same constraints as the card hand. The
+      // shoulder track leads a call or celebration, with a softer wrist accent.
+      const phase = actionDuration ? 1 - actionTime / actionDuration : 1;
+      const accent =
+        THREE.MathUtils.smoothstep(phase, 0, 0.38) *
+        (1 - THREE.MathUtils.smoothstep(phase, 0.53, 1));
       for (const arm of arms) {
         for (const { node, base } of arm.joints) base.copy(node.quaternion);
         const left = arm.side === 'L';
         const gesture = !!clipName && clipName !== 'fan' && clipName !== 'draw';
-        const grip = left ? leftGrip : grips?.right;
-        poseArm(arm, object, grip, gesture && (!grip?.amount || (!left && releasing)), dt, snap);
+        let grip = left ? leftGrip : rightGrip;
+        // Keep free hands braced on the rim as the fan empties. The same
+        // target guides the playing hand back from its last release.
+        const atRail = grips !== undefined || (!left && style.fan.singleHand);
+        // A baked celebration opens the fingers. At the table the actual
+        // grip decides whether they can open, even on an early win.
+        if (atRail) {
+          if (arm.thumb && arm.thumbBind) arm.thumb.quaternion.copy(arm.thumbBind);
+          if (arm.fingers && arm.fingersBind) arm.fingers.quaternion.copy(arm.fingersBind);
+        }
+        const free = atRail && !grip?.amount && !handling && !reach;
+        const lift = free ? gestureHeight(clipName, left) * accent : 0;
+        arm.gestureLift = snap || grip?.amount ? 0 : damp(arm.gestureLift, lift, dt, 23);
+        if (atRail && !grip?.amount) {
+          const tap = left ? 0 : (acting?.tap ?? 0);
+          const h = arm.gestureLift;
+          const side = left ? -1 : 1;
+          restingHand.x = (left ? -0.163 : 0.154) + style.fan.x * 0.3 + side * 0.16 * h;
+          restingHand.y = (left ? 0.791 : 0.792) + 0.003 * tap + h;
+          restingHand.z = 0.57 - 0.31 * h;
+          restingHand.roll = side * ((left ? 1.98 : 1.62) - 7.45 * h);
+          restingHand.pitch = 0.65 + 0.055 * tap - 5.05 * h;
+          grip = restingHand;
+        }
+        // Deck work is already timed to the papers. Interpolating a second
+        // time in the grip transfer would leave the thumb a frame behind.
+        const work = left ? handling?.left : handling?.right;
+        if (work) {
+          const w = work.weight;
+          const home = grip?.amount ? grip : work;
+          workingGrip.x = THREE.MathUtils.lerp(home.x, work.x, w);
+          workingGrip.y = THREE.MathUtils.lerp(home.y, work.y, w) + 0.041 * 4 * w * (1 - w);
+          workingGrip.z = THREE.MathUtils.lerp(home.z, work.z, w);
+          workingGrip.roll = home.roll;
+          workingGrip.pitch = home.pitch;
+          workingGrip.index = grip?.index ?? -1;
+          workingGrip.amount = grip?.amount ? 1 : w;
+          grip = workingGrip;
+        }
+        const placing = reach?.side === (left ? -1 : 1) ? reach : undefined;
+        poseArm(
+          arm,
+          object,
+          grip,
+          !atRail && !work && !placing && gesture && !grip?.amount,
+          dt,
+          snap || !!work,
+          placing,
+          acting?.tap,
+          work,
+          overTable,
+        );
       }
       snapGrip = false;
       if (head && headBase) {
         headBase.copy(head.quaternion);
-        if (pose)
-          head.quaternion.multiply(rotation.setFromEuler(look.set(pose.pitch, pose.yaw, 0)));
+        // Counter the shoulder turn. The eyes follow the hand on its way
+        // out, then settle back when the player brings the wrist home.
+        const aim = handling?.right ?? handling?.left ?? reach?.grip;
+        const toward = aim ? Math.atan2(-aim.x, seatDistance - aim.z) : 0;
+        const pitch =
+          (pose?.pitch ?? 0) +
+          (acting?.pitch ?? 0) +
+          THREE.MathUtils.lerp(style.chin - style.lean, -bend, lean) +
+          watching * (0.456 + 0.12 * overTable);
+        const yaw =
+          (pose?.yaw ?? 0) +
+          (acting?.yaw ?? 0) -
+          THREE.MathUtils.lerp(style.twist * 0.85, turn, lean) +
+          toward * watching;
+        const tilt = (style.tilt - style.slope) * (1 - lean) + (acting?.roll ?? 0);
+        head.quaternion.multiply(rotation.setFromEuler(look.set(pitch, yaw, tilt)));
       }
       if (jaw && jawBase) {
         jawBase.copy(jaw.quaternion);
-        openness = damp(openness, mouth, dt, 19);
-        jaw.quaternion.multiply(rotation.setFromEuler(look.set(openness * 0.32, 0, 0)));
+        openness = animate ? damp(openness, Math.max(mouth, acting?.speech ?? 0), dt, 24) : 0;
+        jaw.scale.y = 1 + openness * 1.96;
+        if (lowerLip) lowerLip.position.y = lipY - openness * 0.009;
+        jaw.quaternion.multiply(rotation.setFromEuler(look.set(openness * 0.05, 0, 0)));
       }
-      if (signalTime > 0) signalTime = Math.max(0, signalTime - dt);
-      if (leftEye)
-        leftEye.scale.y =
-          leftScale * (signalTime && ['perica', 'receta'].includes(expression) ? 0.12 : 1);
-      if (rightEye)
-        rightEye.scale.y =
-          rightScale * (signalTime && ['perico', 'receta'].includes(expression) ? 0.12 : 1);
+      for (const { eye, iris, brow, wink, pupilOrigin, browY, eyeY } of eyes) {
+        const closed = signalTime > 0 && (expression === wink || expression === 'receta');
+        if (eye) {
+          const reading = Math.max(acting?.reading ?? 0, watching * 0.6);
+          eye.position.y = eyeY - 0.0027 * reading;
+          eye.scale.y = closed
+            ? 0.09
+            : (1 - 0.94 * (acting?.blink ?? 0)) * (1 - 0.29 * reading - (acting?.squint ?? 0));
+        }
+        if (iris && pupilOrigin) {
+          iris.position.x = pupilOrigin.x + (acting?.gazeX ?? 0);
+          iris.position.y = pupilOrigin.y + (acting?.gazeY ?? 0) - 0.0016 * watching;
+        }
+        if (brow)
+          brow.position.y =
+            browY + (acting?.brow ?? 0) + (wink === 'perico' ? -1 : 1) * (acting?.arch ?? 0);
+      }
       if (tongue) {
         const showing = signalTime > 0 && ['seven_spades', 'seven_coins'].includes(expression);
         tongue.scale.setScalar(showing ? 1 : 0);

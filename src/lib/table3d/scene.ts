@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { asset } from '$app/paths';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { defaultAppearance } from '#lib/appearance.js';
+import type { CardSound } from '#lib/card-sounds.js';
 import { cardName } from '#lib/cards.js';
 import type { Card, Snapshot } from '#lib/protocol.js';
-import { signals } from '#lib/signal-options.js';
 import type { MouthLevel } from '#lib/voice-levels.js';
 import {
   createAvatar,
@@ -31,15 +31,26 @@ import {
   type HeadPose,
   type LookAngles,
 } from './camera.js';
+import { trickGlow } from './trick-glow.js';
 import { loadCardTexture, TableCards, type TableCard } from './cards.js';
+import {
+  flexAt,
+  paperAt,
+  playDuration,
+  reachAt,
+  returnHand,
+  takeCard,
+  touchFelt,
+  type PlayPath,
+} from './card-play.js';
 import { FramePacer } from './frame-pacer.js';
+import { trucoDuration } from './seat-motion.js';
 import { lightTableRoom } from './lighting.js';
 import {
   fanGrip,
   fanOffset,
   fanScale,
   fanSlot,
-  gripTransferDuration,
   handFan,
   type FanOffset,
   type FanSlot,
@@ -47,16 +58,42 @@ import {
   type HandGrips,
 } from './hand-fan.js';
 import {
+  cueDuration,
+  tableCue,
+  type TableCue,
   dealtFace,
   peekFace,
   sceneIdentity,
   viewSeat,
   visualChanges,
-  type DealSlot,
   type Placement,
   type TableAction,
 } from './presentation.js';
 import type { Quality } from './preferences.js';
+import {
+  beginSplit,
+  cutApart,
+  cutTogether,
+  cutSpot,
+  riffleStart,
+  viraLands,
+  dealAt,
+  packSize,
+  planDeal,
+  shuffleAt,
+  shuffleDuration,
+  shuffleStart,
+  type Deal,
+  type Handling,
+  type MovingCard,
+} from './deck-motion.js';
+import {
+  collectionAt,
+  collectionDuration,
+  collectionSounds,
+  type Collection,
+  type Row,
+} from './collection.js';
 import { deckLayerSpacing, deckSlot, playedSlot, viraSlot } from './table-layout.js';
 
 export interface PointerLabel {
@@ -72,13 +109,8 @@ interface Callbacks {
   pose(value: HeadPose): void;
   hover(value: PointerLabel | null): void;
   cue(value: TableCue | null): void;
-  landed(kind: 'deal' | 'play'): void;
-}
-
-export interface TableCue {
-  seat: number;
-  name: string;
-  label: string;
+  landed(kind: CardSound): void;
+  outcome(snapshot: Snapshot): void;
 }
 
 interface SceneProps {
@@ -99,7 +131,6 @@ interface VisibleCard extends TableCard {
 interface HeldCard extends VisibleCard {
   offset: FanOffset;
   slot: FanSlot;
-  leaving: boolean;
 }
 
 interface Transform {
@@ -108,16 +139,34 @@ interface Transform {
   scale?: number;
 }
 
-interface Flight {
+interface DeckSequence {
+  snapshot: Snapshot;
+  deal?: Deal;
+  collection?: Collection;
+  speed: number;
+  elapsed: number;
+  landed: number;
+  cameraGeneration: number;
+}
+
+interface PlacementFlight {
+  seat: number;
+  path: PlayPath;
+}
+
+type Flight = {
   card: VisibleCard;
-  from: Transform;
-  to: () => Transform;
   started: number;
   duration: number;
-  lift: number;
-  sound?: 'deal' | 'play';
-  landed?: () => void;
-}
+  sound?: 'play';
+} & (
+  | PlacementFlight
+  | {
+      from: Transform;
+      to: () => Transform;
+      lift: number;
+    }
+);
 
 const profile = {
   desktop: { dpr: 1.75, pixels: 2_650_000, shadows: true },
@@ -147,16 +196,23 @@ export class TableScene {
   private readonly avatars: TableAvatar[] = [];
   private readonly remoteLook: LookAngles[] = [];
   private readonly held = new Map<number, Map<number, HeldCard>>();
-  private readonly peeking = new Set<VisibleCard>();
+  private readonly loose: VisibleCard[] = [];
   private readonly played = new Map<string, VisibleCard>();
-  private readonly deck: VisibleCard[] = [];
+  private sequence?: DeckSequence;
+  private openingCut?: { snapshot: Snapshot; point?: number };
+  private lastDeckFrame?: number;
+  private fastCut = false;
+  private handling: (Handling | undefined)[] = [];
+  private readonly packetLook = { pitch: 0, yaw: 0, lean: 0 };
   private readonly flights = new Map<VisibleCard, Flight>();
+  private readonly reaches = new Map<number, { path: PlayPath; started: number }>();
   private readonly contacts = new THREE.Group();
   private readonly labels = new Map<number, HTMLElement>();
   private readonly labelView = new THREE.Matrix4();
   private readonly labelProjection = new THREE.Matrix4();
   private labelsDirty = true;
-  private readonly seatFans: (HandFan & { lift: number })[] = [];
+  private labelCeiling = 1;
+  private readonly seatFans: (HandFan & { lift: number; time: number })[] = [];
   private readonly grips: HandGrips[] = [];
   private readonly targetOffset = { x: 0, rise: 0, layer: 0, roll: 0 };
   private readonly heldTransform: Transform = {
@@ -169,6 +225,7 @@ export class TableScene {
   private readonly lowQuality: boolean;
   private cardSet?: TableCards;
   private room?: THREE.Object3D;
+  private cableway?: THREE.AnimationMixer;
   private asset?: AvatarAsset;
   private vira?: VisibleCard;
   private hovered?: VisibleCard;
@@ -177,12 +234,15 @@ export class TableScene {
   private props = initialProps;
   private look = { ...neutralLook };
   private focus?: LookAngles;
+  private manualView = false;
+  private handFramed = false;
   private cantoCamera?: { returnTo: LookAngles; returnAt?: number };
   private cameraGeneration = 0;
   private dragging = false;
   private mouthLevels: ReadonlyMap<number, MouthLevel> = noMouth;
   private readonly framePacer = new FramePacer();
   private frame = 0;
+  private idleTimer?: ReturnType<typeof setTimeout>;
   private time = 0;
   private canceled = false;
   private drawing = false;
@@ -190,18 +250,19 @@ export class TableScene {
   private schedule: { snapshot: Snapshot; action: TableAction; cameraGeneration: number }[] = [];
   private finishAt = 0;
   private cueUntil = 0;
+  private glow?: ReturnType<typeof trickGlow>;
+  private glowStart = 0;
   private poseTime = 0;
   private poseTimer?: ReturnType<typeof setInterval>;
   private poseSent?: HeadPose;
-  private drawEnd = 0;
   private isDealing = false;
   private currentDeckSeat = 0;
+  private collected?: { hand: number; cameraGeneration: number };
   private cardsDirty = false;
   private resizePending = true;
   private ownFanScale = fanScale(1, 720);
   private ownLook = 0;
   private motionUntil = 0;
-  private revealTasks: { time: number; callback: () => void }[] = [];
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -261,9 +322,31 @@ export class TableScene {
         node.castShadow = node.name.includes('Table') || node.name.includes('Rail');
       }
     });
+    // The plaster and skyline stay static. Only the two cabins and their
+    // child meshes need to follow the cable paths authored in Blender.
+    this.cableway = new THREE.AnimationMixer(this.room);
+    for (const clip of room.value.animations) {
+      if (!clip.name.startsWith('Teleferico')) continue;
+      this.cableway.clipAction(clip).play();
+    }
+    this.room.traverse((node) => {
+      if (!node.name.startsWith('Teleferico')) return;
+      node.matrixAutoUpdate = true;
+      node.traverse((part) => (part.matrixWorldAutoUpdate = true));
+    });
+    this.cableway.setTime(19);
     this.cardSet = new TableCards(texture.value, this.lowQuality);
+    this.world.add(this.cardSet.shadows, this.cardSet.stock);
     this.drawing = true;
-    if (this.snapshot) this.baseline(this.snapshot);
+    if (this.snapshot) {
+      const current = this.snapshot;
+      const opening = this.openingCut;
+      this.openingCut = undefined;
+      this.snapshot = opening?.snapshot ?? current;
+      this.baseline(this.snapshot);
+      this.openingShuffle(this.snapshot);
+      if (opening) this.receive(current, this.resetKey!, opening.point);
+    }
     this.visibility(document.hidden);
   }
 
@@ -287,7 +370,10 @@ export class TableScene {
         return !previous || previous.yaw !== pose.yaw || previous.pitch !== pose.pitch;
       });
     this.props = props;
-    if (changedMotion && props.reducedMotion && this.snapshot) this.baseline(this.snapshot);
+    if (changedMotion && this.snapshot) {
+      if (props.reducedMotion) this.baseline(this.snapshot);
+      else this.invalidate();
+    }
     if (changedPick || changedPose) this.animateFor(0.38);
     if (!props.cardLabels && this.hovered) this.endHover();
   }
@@ -304,19 +390,35 @@ export class TableScene {
     return () => this.labels.delete(seat);
   }
 
-  receive(snapshot: Snapshot, resetKey: number) {
+  receive(snapshot: Snapshot, resetKey: number, localCut?: number) {
     const before = this.snapshot;
     if (before === snapshot && resetKey === this.resetKey) return;
     const reset =
       !before || this.resetKey !== resetKey || sceneIdentity(before) !== sceneIdentity(snapshot);
     this.snapshot = snapshot;
     this.resetKey = resetKey;
-    if (!this.drawing || !snapshot.state) return;
+    if (!this.drawing) {
+      // A CPU can finish the cut while the GLBs load. Retain only a
+      // contiguous transition seen here, never replay a joined hand.
+      if (
+        reset ||
+        document.hidden ||
+        snapshot.state?.phase !== 'playing' ||
+        snapshot.state.seats.some((player) => player.plays.some((play) => play.present)) ||
+        before.state?.handNumber !== snapshot.state.handNumber
+      )
+        this.openingCut = undefined;
+      else if (before.state.phase === 'cutting' && snapshot.state.vira)
+        this.openingCut = { snapshot: before, point: localCut };
+      return;
+    }
+    if (!snapshot.state) return;
     if (reset || document.hidden) {
       this.baseline(snapshot, reset);
+      if (!before?.state) this.openingShuffle(snapshot);
     } else {
       this.updateOccupancy(snapshot);
-      const actions = visualChanges(before, snapshot);
+      const actions = visualChanges(before, snapshot, localCut);
       const previous = before.state;
       const current = snapshot.state;
       if (
@@ -331,6 +433,7 @@ export class TableScene {
         this.baseline(snapshot);
         for (const action of actions) {
           if (action.type === 'canto' || action.type === 'signal') this.showCue(action, snapshot);
+          if (action.type === 'trick' || action.type === 'result') this.callbacks.outcome(snapshot);
         }
       } else {
         this.schedule.push(
@@ -343,6 +446,10 @@ export class TableScene {
         this.cardsDirty ||= before.state?.revision !== snapshot.state.revision;
         if (this.schedule.length > 24) this.baseline(snapshot);
         else if (actions.some(({ type }) => type === 'deal')) this.setDealing(true);
+        // A hand can finish between plays. With no flight in front of the
+        // result, publish it at once, even if the table was sleeping.
+        else if (this.schedule[0]?.action.type === 'result' && !this.sequence && !this.flights.size)
+          this.advanceTimeline(0);
       }
     }
     this.invalidate();
@@ -350,6 +457,7 @@ export class TableScene {
 
   visibility(hidden: boolean) {
     cancelAnimationFrame(this.frame);
+    clearTimeout(this.idleTimer);
     this.frame = 0;
     this.framePacer.reset();
     clearInterval(this.poseTimer);
@@ -364,6 +472,7 @@ export class TableScene {
 
   private invalidate() {
     if (!this.frame && this.drawing && !this.canceled && !document.hidden) {
+      clearTimeout(this.idleTimer);
       this.frame = requestAnimationFrame(this.tick);
     }
   }
@@ -373,22 +482,26 @@ export class TableScene {
     this.invalidate();
   }
 
+  private takeCameraControl() {
+    this.manualView = true;
+    this.handFramed = false;
+    this.stopCantoCamera();
+    this.endHover();
+  }
+
   setDragging(dragging: boolean) {
-    if (this.dragging !== dragging) this.stopCantoCamera();
     this.dragging = dragging;
-    if (dragging) this.endHover();
+    if (dragging) this.takeCameraControl();
   }
 
   lookBy(yaw: number, pitch: number) {
-    this.endHover();
-    this.stopCantoCamera();
+    this.takeCameraControl();
     this.look = clampLook(this.look.yaw + yaw, this.look.pitch + pitch);
     this.animateFor(0.35);
   }
 
   lookTo(hand = false) {
-    this.endHover();
-    this.stopCantoCamera();
+    this.takeCameraControl();
     this.look = hand ? handLook(this.camera.aspect, this.canvas.clientHeight) : { ...neutralLook };
     this.animateFor(0.35);
   }
@@ -409,12 +522,13 @@ export class TableScene {
     pitch: number,
     roll = 0,
     output: Transform = { position: new THREE.Vector3(), rotation: new THREE.Quaternion() },
+    angle = 0,
   ): Transform {
     const yaw = seatYaw(seat, this.players);
     const sine = Math.sin(yaw);
     const cosine = Math.cos(yaw);
     output.position.set(x * cosine + z * sine, y, z * cosine - x * sine);
-    output.rotation.setFromEuler(tableEuler.set(pitch, yaw, roll, 'YXZ'));
+    output.rotation.setFromEuler(tableEuler.set(pitch, yaw + angle, roll, 'YXZ'));
     return output;
   }
 
@@ -435,16 +549,22 @@ export class TableScene {
     return result;
   }
 
-  private fan(seat: number) {
+  private fan(seat: number, count = this.held.get(seat)?.size ?? 0) {
     const own = seat === this.perspective;
     const lift = own
       ? this.ownLook
       : Math.max(0, Math.min(1, ((this.remoteLook[seat]?.pitch ?? 0) - 0.14) / 0.28));
     const scale = own ? this.ownFanScale : 0.86;
-    const count = this.held.get(seat)?.size ?? 0;
     const cached = this.seatFans[seat];
-    if (cached?.lift === lift && cached.scale === scale && cached.count === count) return cached;
-    return (this.seatFans[seat] = { ...handFan(lift, scale, count), lift });
+    if (
+      cached?.lift === lift &&
+      cached.scale === scale &&
+      cached.count === count &&
+      (own || cached.time === this.time)
+    )
+      return cached;
+    const style = own ? undefined : this.avatars[seat].fanStyle(!this.props.reducedMotion);
+    return (this.seatFans[seat] = { ...handFan(lift, scale, count, style), lift, time: this.time });
   }
 
   private positionPlay(seat: number, round: number, stacked: boolean, burned = false) {
@@ -452,23 +572,9 @@ export class TableScene {
     return this.transform(seat, x, y, z, -Math.PI / 2, roll);
   }
 
-  private positionDeck(seat: number, index = 0) {
-    const { x, y, z, roll } = deckSlot;
-    return this.transform(seat, x, y + index * deckLayerSpacing, z, -Math.PI / 2, roll);
-  }
-
-  private positionVira(seat: number, outsideDeck = false) {
+  private positionVira(seat: number) {
     const { x, y, z, roll } = viraSlot;
-    // The reveal lands fully beside the pile before sliding beneath its bottom card.
-    const slide = outsideDeck ? 1.5 : 0;
-    return this.transform(
-      seat,
-      x + slide * (x - deckSlot.x),
-      y,
-      z + slide * (z - deckSlot.z),
-      -Math.PI / 2,
-      roll,
-    );
+    return this.transform(seat, x, y, z, -Math.PI / 2, roll);
   }
 
   private make(card?: Card, selectable?: number): VisibleCard {
@@ -497,7 +603,7 @@ export class TableScene {
       const appearance = player.appearance ?? defaultAppearance(seat);
       let avatar = this.avatars[seat];
       if (!avatar) {
-        avatar = createAvatar(this.asset, appearance);
+        avatar = createAvatar(this.asset, appearance, seat);
         this.avatars.push(avatar);
         this.world.add(avatar.object);
         this.remoteLook[seat] = { yaw: 0, pitch: 0 };
@@ -514,10 +620,15 @@ export class TableScene {
 
   private baseline(snapshot: Snapshot, resetLook = false) {
     this.schedule = [];
+    this.reaches.clear();
     this.finishAt = 0;
-    this.drawEnd = 0;
-    this.revealTasks = [];
+    this.sequence = undefined;
+    this.fastCut = false;
+    this.lastDeckFrame = undefined;
+    this.handling = [];
+    this.packetLook.pitch = this.packetLook.yaw = this.packetLook.lean = 0;
     this.cueUntil = 0;
+    if (this.glow) this.glow.visible = false;
     this.callbacks.cue(null);
     this.setDealing(false);
     this.stopCantoCamera();
@@ -525,6 +636,8 @@ export class TableScene {
     this.motionUntil = this.time;
     this.endHover();
     if (resetLook) {
+      this.handFramed = false;
+      this.manualView = false;
       this.look = { ...neutralLook };
       this.poseSent = undefined;
       for (const pose of this.remoteLook) Object.assign(pose, { yaw: 0, pitch: 0 });
@@ -540,18 +653,16 @@ export class TableScene {
     for (const { card } of this.flights.values()) card.object.removeFromParent();
     this.flights.clear();
     this.held.clear();
-    this.peeking.clear();
+    this.loose.length = 0;
     this.played.clear();
-    this.deck.length = 0;
     this.vira = undefined;
   }
 
   private allCards() {
     return [
       ...Array.from(this.held.values()).flatMap((cards) => [...cards.values()]),
-      ...this.peeking,
+      ...this.loose,
       ...this.played.values(),
-      ...this.deck,
       ...(this.vira ? [this.vira] : []),
     ];
   }
@@ -560,8 +671,24 @@ export class TableScene {
     this.clearCards();
     const game = snapshot.state;
     if (!game || !this.cardSet) return;
-    this.makeDeck(game.dealer);
-    if (!game.vira) return;
+    this.collected = undefined;
+    this.currentDeckSeat = game.dealer;
+    if (!game.vira) {
+      this.cardSet.setStock([{ ...cutSpot, seat: game.turn, count: packSize }], this.players);
+      return;
+    }
+    this.cardSet.setStock(
+      [
+        {
+          ...deckSlot,
+          seat: game.dealer,
+          count: packSize - 3 * this.players - 1,
+          pitch: -Math.PI / 2,
+          angle: deckSlot.roll,
+        },
+      ],
+      this.players,
+    );
     this.vira = this.make(game.vira);
     this.setPlace(this.vira, this.positionVira(game.dealer));
     for (const player of game.seats) {
@@ -588,17 +715,6 @@ export class TableScene {
     for (const seat of this.held.keys()) this.fitHeldCards(seat, 1);
   }
 
-  private makeDeck(seat: number) {
-    for (const card of this.deck) card.object.removeFromParent();
-    this.deck.length = 0;
-    this.currentDeckSeat = seat;
-    for (let index = 0; index < 6; index++) {
-      const card = this.make();
-      this.setPlace(card, this.positionDeck(seat, index));
-      this.deck.push(card);
-    }
-  }
-
   private makeHeld(seat: number, index: number, face?: Card) {
     this.putInHand(seat, index, this.make(face));
   }
@@ -613,7 +729,6 @@ export class TableScene {
     const card: HeldCard = Object.assign(visual, {
       offset: { x: 0, rise: 0, layer: 0, roll: 0 },
       slot: { x: 0, y: 0, z: 0, roll: 0 },
-      leaving: false,
     });
     rack.set(index, card);
     const fan = this.fan(seat);
@@ -644,8 +759,8 @@ export class TableScene {
     let holding = 0;
     let first = Infinity;
     let last = -Infinity;
-    let hasSurvivors = false;
-    for (const card of rack.values()) hasSurvivors ||= !card.leaving;
+    const placing = this.reaches.get(seat);
+    if (placing && this.time - placing.started < takeCard) blend = 0;
     for (const [index, card] of rack) {
       const target = fanOffset(
         fan,
@@ -659,8 +774,6 @@ export class TableScene {
       card.offset.roll = THREE.MathUtils.lerp(card.offset.roll, target.roll, blend);
       fanSlot(fan, card.offset, card.slot);
 
-      // Slide onto a surviving card while the card being played is still in reach.
-      if (card.leaving && hasSurvivors) continue;
       const flight = this.flights.get(card);
       const amount = flight
         ? THREE.MathUtils.clamp(1 - (flight.started + flight.duration - this.time) / 0.06, 0, 1)
@@ -680,25 +793,27 @@ export class TableScene {
         fanGrip(fan, card.slot, 1, right);
       }
     }
-    if (holding < 2) right.amount = 0;
+    if (fan.singleHand && holding > 1) {
+      // The cards meet at the heel of this fan. Bring the thumb in across
+      // their overlapping corners so the other hand can rest on the rail.
+      left.x = (left.x + right.x) / 2;
+      left.y = (left.y + right.y) / 2;
+      left.z = (left.z + right.z) / 2;
+      left.roll = fan.cant;
+    }
+    if (holding < 2 || fan.singleHand) {
+      // When the left hand is playing, the right keeps the last card
+      // supported until the left can take it back.
+      right.amount = placing?.path.side === -1 && holding ? 1 : 0;
+    }
   }
 
-  private fly(
-    card: VisibleCard,
-    to: () => Transform,
-    start: number,
-    duration: number,
-    lift = 0.1,
-    sound?: 'deal' | 'play',
-    landed?: () => void,
-  ) {
+  private fly(card: VisibleCard, to: () => Transform, start: number, duration: number, lift = 0.1) {
     this.flights.set(card, {
       card,
       to,
       duration,
       lift,
-      sound,
-      landed,
       started: start,
       from: {
         position: card.object.position.clone(),
@@ -715,14 +830,11 @@ export class TableScene {
   }
 
   private showCue(action: Extract<TableAction, { type: 'canto' | 'signal' }>, snapshot: Snapshot) {
-    const label =
-      action.type === 'canto'
-        ? action.label
-        : signals.find(({ kind }) => kind === action.kind)?.label;
-    if (!label) return;
-    const name = snapshot.seats[action.seat]?.name ?? '';
-    this.callbacks.cue({ seat: action.seat, name, label });
-    this.cueUntil = this.time + 1.6;
+    const cue = tableCue(action, snapshot);
+    if (!cue) return;
+    this.callbacks.cue(cue);
+    if (cue.tone === 'truco') this.callbacks.landed('knock');
+    this.cueUntil = this.time + cueDuration;
   }
 
   private animatePlayer(seat: number, clip: string, duration: number) {
@@ -730,138 +842,246 @@ export class TableScene {
     this.animateFor(duration + 0.16);
   }
 
-  private dealCard(slot: DealSlot, snapshot: Snapshot) {
-    const card = this.make();
-    this.setPlace(card, this.positionDeck(snapshot.state!.dealer, this.deck.length - 1));
-    const deliver = () => {
-      this.peeking.delete(card);
-      this.putInHand(slot.seat, slot.index, card);
-      this.syncFace(card);
-      this.fly(
-        card,
-        () => this.positionHeld(slot.seat, slot.index),
-        this.time,
-        0.3,
-        0.12,
-        'deal',
-        () => this.syncFace(card, dealtFace(snapshot, slot)),
-      );
-      if (slot.index === 2 && slot.seat !== snapshot.state!.dealer)
-        this.animatePlayer(slot.seat, 'draw', 0.44);
+  private openingShuffle(snapshot: Snapshot) {
+    const game = snapshot.state;
+    if (
+      game?.phase !== 'cutting' ||
+      this.props.reducedMotion ||
+      snapshot.paused ||
+      snapshot.cpuPaused ||
+      document.hidden
+    )
+      return;
+    this.schedule.push({
+      action: { type: 'shuffle', seat: game.dealer },
+      snapshot,
+      cameraGeneration: this.cameraGeneration,
+    });
+  }
+
+  private startCollection(dealer: number, snapshot: Snapshot, cameraGeneration: number) {
+    this.endHover();
+    // Freeze the actual fan and played positions. A pegado, a short hand
+    // or a camera turn can all leave the papers in different places.
+    const rows: Row[] = [];
+    for (let seat = 0; seat < this.players; seat++) {
+      const { left, right } = this.grips[seat];
+      const row: Row = { held: [], played: [], grips: { left: { ...left }, right: { ...right } } };
+      const fan = this.fan(seat);
+      const rack = this.held.get(seat);
+      if (rack)
+        for (const [, card] of [...rack.entries()].sort(([a], [b]) => a - b)) {
+          row.held.push({
+            ...card.slot,
+            pitch: fan.pitch,
+            scale: card.object.scale.x,
+            angle: 0,
+            seat,
+            bend: 0,
+          });
+          card.selectable = undefined;
+          this.loose.push(card);
+        }
+      for (let round = 0; round < 3; round++) {
+        const card = this.played.get(seat + ':' + round);
+        if (!card) continue;
+        const { position, quaternion } = card.object;
+        const pos = seatPoint(-seat, this.players, position.x, position.y, position.z);
+        const edge = new THREE.Vector3(1, 0, 0).applyQuaternion(quaternion);
+        const yaw = Math.atan2(-edge.z, edge.x) - seatYaw(seat, this.players);
+        row.played.push({
+          ...pos,
+          pitch: -Math.PI / 2,
+          angle: Math.atan2(Math.sin(yaw), Math.cos(yaw)),
+        });
+        this.loose.push(card);
+      }
+      rows.push(row);
+    }
+    this.loose.push(this.vira!);
+    this.held.clear();
+    this.played.clear();
+    this.flights.clear();
+    this.reaches.clear();
+    this.vira = undefined;
+    this.sequence = {
+      snapshot,
+      elapsed: 0,
+      speed: 1,
+      landed: 0,
+      cameraGeneration,
+      collection: { rows, dealer, previous: this.currentDeckSeat },
     };
-    const previewer = slot.previewer;
-    if (previewer === undefined) {
-      deliver();
+  }
+
+  private placeMoving(card: VisibleCard, p: MovingCard) {
+    const pose = this.transform(
+      p.seat,
+      p.x,
+      p.y,
+      p.z,
+      p.pitch,
+      p.roll,
+      this.heldTransform,
+      p.angle,
+    );
+    pose.scale = p.scale;
+    this.setPlace(card, pose);
+    if (card.object.morphTargetInfluences) card.object.morphTargetInfluences[0] = p.bend;
+  }
+
+  private startDeck(
+    action: Extract<TableAction, { type: 'shuffle' | 'deal' }>,
+    snapshot: Snapshot,
+    cameraGeneration: number,
+  ) {
+    this.endHover();
+    const deal =
+      action.type === 'deal'
+        ? planDeal(action.dealer, action.cutter, action.slots, action.cut)
+        : undefined;
+    if (action.type === 'shuffle' && this.vira) {
+      // A client that joined during the score pause has a visible table
+      // but never received the preceding hand's result event.
+      this.schedule.unshift({ action, snapshot, cameraGeneration });
+      this.startCollection(action.seat, snapshot, cameraGeneration);
       return;
     }
-    this.peeking.add(card);
-    this.animatePlayer(previewer, 'inspect', 0.28);
-    this.fly(
-      card,
-      () => this.transform(previewer, 0, 1.065, 0.55, -0.46),
-      this.time,
-      0.19,
-      0.12,
-      undefined,
-      () => this.syncFace(card, peekFace(snapshot, slot)),
-    );
-    this.revealTasks.push({
-      time: this.time + 0.31,
-      callback: () => {
-        this.animatePlayer(previewer, 'deal', 0.3);
-        deliver();
-      },
-    });
+    this.clearCards();
+    const elapsed = !deal && this.collected ? beginSplit : 0;
+    this.collected = undefined;
+    this.sequence = {
+      snapshot,
+      deal,
+      elapsed,
+      speed: deal ? 1.25 : 1,
+      landed: 0,
+      cameraGeneration,
+    };
+    if (deal) this.setDealing(true);
+  }
+
+  private advanceDeck(dt: number) {
+    const sequence = this.sequence!;
+    const { snapshot, deal, collection } = sequence;
+    const game = snapshot.state!;
+    // If the cut arrives early, gain time during the riffle. Let the
+    // wrists take their normal arcs when reaching and letting go.
+    if (!deal && !collection && this.isDealing && sequence.elapsed < shuffleDuration - 0.3)
+      this.fastCut = true;
+    const previous = sequence.elapsed;
+    let pace = 1;
+    if (collection) pace = this.isDealing ? 1.96 : this.schedule.length ? 1.45 : 1;
+    else if (deal) {
+      // An immediate cut already has a live turn clock. Budget about
+      // three seconds for the cut and deal even with both partner passes.
+      const catchingUp = this.fastCut || this.schedule.length > 0;
+      pace = catchingUp ? Math.max(1.68, deal.duration / 3) : 1.25;
+    } else if (this.isDealing) {
+      const riffle =
+        THREE.MathUtils.smoothstep(previous, 0.15, 0.48) *
+        (1 - THREE.MathUtils.smoothstep(previous, 1.24, 1.49));
+      pace = 1.78 + 1.66 * riffle;
+    }
+    sequence.speed = damp(sequence.speed, pace, dt, 14);
+    sequence.elapsed += dt * sequence.speed;
+    const t = sequence.elapsed;
+    const crossed = (time: number) => previous < time && t >= time;
+    if (collection) {
+      const frame = collectionAt(collection, t);
+      this.handling = frame.hands;
+      this.cardSet!.setStock(frame.stock, this.players);
+      frame.cards.forEach((p, i) => this.placeMoving(this.loose[i], p));
+      for (const { time, sound } of collectionSounds) {
+        if (crossed(time)) this.callbacks.landed(sound);
+      }
+      if (t < collectionDuration) return;
+      this.clearCards();
+      this.cardSet!.setStock(
+        [{ ...shuffleStart, seat: collection.dealer, count: packSize }],
+        this.players,
+      );
+      this.currentDeckSeat = collection.dealer;
+      this.collected = { hand: game.handNumber, cameraGeneration: sequence.cameraGeneration };
+      // Do not rebuild the previous trick while the result is still up.
+      // Keep the pack and the dealer's grip in place for the riffle.
+      if (game.phase === 'match_over') this.handling = [];
+      this.sequence = undefined;
+      this.animateFor(0.4);
+      return;
+    }
+    if (!deal && crossed(riffleStart) && !this.fastCut) this.callbacks.landed('riffle');
+    if (deal) {
+      if (crossed(cutApart) || crossed(cutTogether)) this.callbacks.landed('cut');
+      if (crossed(deal.vira + viraLands)) this.callbacks.landed('play');
+    }
+    const frame = deal
+      ? dealAt(deal, t, (seat) => this.fan(seat, 3))
+      : shuffleAt(this.players, game.dealer, game.turn, t);
+    this.handling = frame.hands;
+    this.cardSet!.setStock(frame.stock, this.players);
+    if (deal) {
+      for (const [i, p] of frame.cards.entries()) {
+        const card = (this.loose[i] ??= this.make());
+        const slot = deal.deliveries[i]?.slot;
+        const face =
+          p.face === 'vira'
+            ? game.vira
+            : p.face === 'preview'
+              ? peekFace(snapshot, slot)
+              : p.face === 'owner'
+                ? dealtFace(snapshot, slot)
+                : undefined;
+        if (card.card !== face) this.syncFace(card, face);
+        this.placeMoving(card, p);
+      }
+      while (
+        sequence.landed < deal.deliveries.length &&
+        t >= deal.deliveries[sequence.landed].touch
+      ) {
+        sequence.landed++;
+        this.callbacks.landed('deal');
+      }
+    }
+    if (t < (deal?.duration ?? shuffleDuration)) return;
+    this.sequence = undefined;
+    this.handling = [];
+    if (deal) {
+      this.fastCut = false;
+      this.setDealing(this.schedule.some(({ action }) => action.type === 'deal'));
+      // Preserve the same papers for an immediately queued play, even if
+      // the server snapshot already contains that play.
+      for (const [i, { slot }] of deal.deliveries.entries()) {
+        this.putInHand(slot.seat, slot.index, this.loose[i]);
+      }
+      this.vira = this.loose.at(-1);
+      this.loose.length = 0;
+      this.currentDeckSeat = deal.dealer;
+    } else this.displayCards(snapshot);
+    this.animateFor(0.36);
   }
 
   private playAction(action: TableAction, snapshot: Snapshot, cameraGeneration: number) {
     const game = snapshot.state!;
-    const at = this.time;
     switch (action.type) {
+      case 'collect':
+        if (this.vira) {
+          this.startCollection(action.dealer, snapshot, cameraGeneration);
+          this.advanceDeck(0);
+        }
+        return 0;
       case 'shuffle':
-        for (const card of [...this.played.values(), ...(this.vira ? [this.vira] : [])]) {
-          this.fly(card, () => this.positionDeck(this.currentDeckSeat), at, 0.36, 0.04);
-        }
-        this.animatePlayer(action.seat, 'shuffle', 0.8);
-        this.revealTasks.push({
-          time: at + 0.36,
-          callback: () => {
-            this.displayCards(snapshot);
-            for (const [index, card] of this.deck.entries()) {
-              card.object.position.x += (index % 2 ? 1 : -1) * 0.035;
-              this.fly(card, () => this.positionDeck(game.dealer, index), this.time, 0.37, 0.025);
-            }
-          },
-        });
-        return 0.79;
-      case 'deal': {
-        this.setDealing(true);
-        this.animatePlayer(action.cutter, 'cut', 0.38);
-        const cutAt = at + 0.38;
-        const previews = action.slots.filter((slot) => slot.previewer !== undefined);
-        const standard = action.slots.slice(previews.length);
-        const dealAt = cutAt + (previews.length ? 0.74 : 0);
-        const lastCard = dealAt + 0.075 * (standard.length - 1) + 0.3;
-        this.drawEnd = lastCard + 0.46;
-        for (const [index, card] of this.deck.entries()) {
-          if (index < 3) continue;
-          card.object.position.x += 0.06;
-          this.fly(card, () => this.positionDeck(action.dealer, index), at, 0.34, 0.035);
-        }
-        this.revealTasks.push({
-          time: dealAt,
-          callback: () => this.animatePlayer(action.dealer, 'deal', lastCard - dealAt),
-        });
-        for (const [index, slot] of previews.entries()) {
-          this.revealTasks.push({
-            time: cutAt + index * 0.12,
-            callback: () => this.dealCard(slot, snapshot),
-          });
-        }
-        for (const [index, slot] of standard.entries()) {
-          this.revealTasks.push({
-            time: dealAt + index * 0.075,
-            callback: () => this.dealCard(slot, snapshot),
-          });
-        }
-        this.revealTasks.push({
-          time: lastCard - 0.06,
-          callback: () => {
-            const vira = this.make(game.vira);
-            this.vira = vira;
-            this.setPlace(vira, this.positionDeck(action.dealer, this.deck.length));
-            vira.object.rotateY(Math.PI);
-            this.fly(
-              vira,
-              () => this.positionVira(action.dealer, true),
-              this.time,
-              0.28,
-              0.09,
-              undefined,
-              () => this.fly(vira, () => this.positionVira(action.dealer), this.time, 0.16, 0),
-            );
-          },
-        });
-        this.revealTasks.push({
-          time: lastCard,
-          callback: () => this.animatePlayer(this.perspective, 'fan', 0.4),
-        });
-        return this.drawEnd - at;
-      }
+      case 'deal':
+        this.startDeck(action, snapshot, cameraGeneration);
+        this.advanceDeck(0);
+        return 0;
       case 'play': {
-        this.animatePlayer(
-          action.seat,
-          action.cards.every((card) => card.burned) ? 'fold' : 'play',
-          0.52,
-        );
         const paired =
           action.cards.length > 1 &&
           (action.cards.some(({ concealed }) => concealed) ||
             (game.mandatoryStack && action.cards.every(({ burned }) => burned)));
-        for (const [index, placement] of action.cards.entries()) {
-          this.playCard(placement, paired, index === 0);
-        }
-        return 0.44 + gripTransferDuration;
+        this.playCards(action.seat, action.cards, paired);
+        return playDuration;
       }
       case 'reveal':
         for (const placement of action.cards) {
@@ -870,6 +1090,15 @@ export class TableScene {
         return 0.35;
       case 'canto': {
         this.animatePlayer(action.seat, action.clip, 0.68);
+        if (action.truco) {
+          for (const [seat, avatar] of this.avatars.entries()) {
+            if (seat === this.perspective || !avatar.object.visible) continue;
+            avatar.truco(
+              seat === action.seat ? undefined : lookAtSeat(seat, action.seat, this.players).yaw,
+            );
+          }
+          this.animateFor(trucoDuration);
+        }
         this.showCue(action, snapshot);
         if (cameraGeneration === this.cameraGeneration) this.focusCanto(action.seat, snapshot);
         return 0.42;
@@ -879,50 +1108,105 @@ export class TableScene {
         this.avatars[action.seat]?.signal(action.kind);
         this.animateFor(0.7);
         return 0.18;
+      case 'trick': {
+        if (
+          this.snapshot?.state?.phase !== 'playing' ||
+          this.snapshot.state.handNumber !== game.handNumber ||
+          this.snapshot.state.round !== game.round ||
+          this.snapshot.state.pending
+        )
+          return 0;
+        const card = this.played.get(action.seat + ':' + action.round);
+        if (card?.card) {
+          this.glow ??= trickGlow();
+          if (this.glow) {
+            const flash = this.glow;
+            if (!flash.parent) this.world.add(flash);
+            flash.position.copy(card.object.position);
+            flash.position.y -= 0.0004;
+            flash.quaternion.copy(card.object.quaternion);
+            flash.visible = true;
+            this.glowStart = this.time;
+            this.animateFor(1.15);
+          }
+        }
+        this.animatePlayer(action.seat, 'accept', 0.62);
+        this.callbacks.outcome(snapshot);
+        return 0;
+      }
       case 'result':
+        if (this.handFramed && !this.manualView && !this.dragging) {
+          this.stopCantoCamera();
+          this.handFramed = false;
+          this.focus = { ...neutralLook };
+        }
+        if (this.glow) this.glow.visible = false;
+        this.callbacks.outcome(snapshot);
         if (action.winner >= 0) {
           for (const [seat] of this.avatars.entries())
             this.animatePlayer(seat, seat % 2 === action.winner ? 'win' : 'lose', 1.1);
         }
-        return 0;
+        // Let the result gesture finish while the final trick is still readable.
+        return 1.29;
     }
   }
 
-  private playCard(placement: Placement, stacked: boolean, audible: boolean) {
-    const { seat, round, heldIndex, card, burned, concealed } = placement;
+  private playCards(seat: number, cards: Placement[], stacked: boolean) {
     const rack = this.held.get(seat);
-    let source = heldIndex;
-    if (source === undefined && rack) {
-      for (const [index, visual] of rack) {
-        if (visual.leaving) continue;
-        source = index;
-        break;
+    const fan = this.fan(seat);
+    const started = this.time;
+    for (const [viewer, avatar] of this.avatars.entries()) {
+      if (viewer === seat || viewer === this.perspective || !avatar.object.visible) continue;
+      avatar.watchPlay(lookAtSeat(viewer, seat, this.players).yaw);
+    }
+    const available = [...(rack?.keys() ?? [])].sort((a, b) => a - b);
+    // Unknown opposing cards have no identity. Take the outside card on
+    // the free side of a one-handed fan. Local plays use the selected index.
+    const rightmost = available.at(-1);
+    const first = cards[0].heldIndex ?? (fan.singleHand ? rightmost : available[0]);
+    const side = fan.count > 1 && (cards.length > 1 || first !== available[0]) ? 1 : -1;
+    for (const [i, placement] of cards.entries()) {
+      const { round, heldIndex, card, burned, concealed } = placement;
+      const source = heldIndex ?? (i === 0 ? first : rack?.keys().next().value);
+      const held = source === undefined ? undefined : rack?.get(source);
+      const visual = held ?? this.make();
+      if (source !== undefined) rack?.delete(source);
+      if (this.hovered === visual) this.endHover();
+      visual.selectable = undefined;
+      this.syncFace(visual, burned || concealed ? undefined : card);
+      this.played.set(`${seat}:${round}`, visual);
+      const from = {
+        ...(held?.slot ?? { x: fan.x, y: fan.y, z: fan.z, roll: fan.cant }),
+        pitch: fan.pitch,
+        scale: fan.scale,
+      };
+      const path: PlayPath = { from, to: playedSlot(this.players, round, stacked, burned), side };
+      if (cards.length > 1) {
+        // Square up both cards for a pegado, preserving their layer order.
+        if (stacked && i > 0) {
+          const bottom = cards[0];
+          path.under = playedSlot(this.players, bottom.round, true, bottom.burned);
+        }
+        const offset = stacked ? 0 : i * deckLayerSpacing;
+        path.gather = {
+          ...from,
+          x: fan.x,
+          y: fan.y - offset * fan.upZ,
+          z: fan.z + offset * fan.upY,
+          roll: fan.cant,
+        };
       }
+      if (i === 0) this.reaches.set(seat, { path, started });
+      this.flights.set(visual, {
+        card: visual,
+        started,
+        duration: playDuration,
+        path,
+        seat,
+        sound: i === 0 ? 'play' : undefined,
+      });
     }
-    const held = source === undefined ? undefined : rack?.get(source);
-    if (held) {
-      held.leaving = true;
-      held.selectable = undefined;
-    }
-    this.revealTasks.push({
-      time: this.time + gripTransferDuration,
-      callback: () => {
-        const visual = held ?? this.make();
-        if (!held) this.setPlace(visual, this.positionHeld(seat, round));
-        if (source !== undefined) rack?.delete(source);
-        if (this.hovered === visual) this.endHover();
-        this.syncFace(visual, burned || concealed ? undefined : card);
-        this.played.set(`${seat}:${round}`, visual);
-        this.fly(
-          visual,
-          () => this.positionPlay(seat, round, stacked, burned),
-          this.time + (stacked && round === 2 ? 0.045 : 0),
-          0.39,
-          0.115,
-          audible ? 'play' : undefined,
-        );
-      },
-    });
+    this.animateFor(returnHand + 0.12);
   }
 
   private flipCard({ seat, round, card, burned, concealed }: Placement, topBurned?: boolean) {
@@ -999,22 +1283,72 @@ export class TableScene {
       this.finishCantoFocus();
       return;
     }
-    const returnTo = this.cantoCamera?.returnTo ?? {
-      ...centeredTableLook,
-      pitch:
-        Math.abs(this.look.yaw) < 0.04
-          ? Math.min(this.look.pitch, centeredTableLook.pitch)
-          : centeredTableLook.pitch,
-    };
+    const returnTo =
+      this.cantoCamera?.returnTo ??
+      (this.handFramed
+        ? this.playableLook()
+        : {
+            ...centeredTableLook,
+            pitch:
+              Math.abs(this.look.yaw) < 0.04
+                ? Math.min(this.look.pitch, centeredTableLook.pitch)
+                : centeredTableLook.pitch,
+          });
     this.cantoCamera = { returnTo, returnAt: this.time + cantoFocusDuration };
     this.endHover();
     this.focus = lookAtSeat(this.perspective, seat, this.players);
     this.animateFor(cantoFocusDuration);
   }
 
+  private playableLook() {
+    const height = this.canvas.clientHeight;
+    const target = handLook(this.camera.aspect, height);
+    // Tall phones have enough room above the controls to keep the player
+    // opposite in view. The explicit inspection button still looks closer.
+    const room = Math.min(1, Math.max(0, (height - 712) / 132));
+    const portrait = Math.min(1, Math.max(0, (0.61 - this.camera.aspect) / 0.12));
+    target.pitch += ((5 * Math.PI) / 180) * room * portrait;
+    return target;
+  }
+
+  private framePlayableHand() {
+    const snapshot = this.snapshot;
+    const game = snapshot?.state;
+    // Let the last card land first. A look button, drag or keyboard turn
+    // keeps control for the rest of this view, including later snapshots.
+    if (
+      this.manualView ||
+      this.props.reducedMotion ||
+      this.dragging ||
+      this.cantoCamera ||
+      this.sequence ||
+      this.schedule.length ||
+      this.flights.size ||
+      this.time < this.finishAt ||
+      !snapshot ||
+      snapshot.seat < 0 ||
+      snapshot.paused ||
+      snapshot.cpuPaused ||
+      snapshot.updating ||
+      !game ||
+      game.pending
+    )
+      return;
+    const playable =
+      game.phase === 'playing' &&
+      game.turn === snapshot.seat &&
+      game.legal.some(({ type }) => type === 'play' || type === 'stack' || type === 'burn');
+    if (this.handFramed === playable) return;
+    this.handFramed = playable;
+    this.focus = playable ? this.playableLook() : { ...neutralLook };
+    this.endHover();
+    this.animateFor(0.65);
+  }
+
   private updateLook(dt: number) {
     if (this.cantoCamera?.returnAt !== undefined && this.time >= this.cantoCamera.returnAt)
       this.finishCantoFocus();
+    this.framePlayableHand();
     if (this.focus) {
       this.look = {
         yaw: damp(this.look.yaw, this.focus.yaw, dt, 9),
@@ -1029,16 +1363,94 @@ export class TableScene {
         if (this.cantoCamera?.returnAt === undefined) this.cantoCamera = undefined;
       }
     }
-    const eye = seatPoint(this.perspective, this.players, 0, eyeHeight, eyeDistance);
+    // Keep a local bottom draw above the action dock without changing
+    // the player's look, fan height or published head pose. A manual turn
+    // cancels this framing for the rest of the sequence.
+    const seq = this.sequence;
+    let settle = 1;
+    let reach = 0;
+    let dip = 0,
+      pan = 0;
+    if (
+      seq &&
+      seq.cameraGeneration === this.cameraGeneration &&
+      !this.dragging &&
+      !this.focus &&
+      Math.abs(this.look.yaw) < 0.12
+    ) {
+      const game = seq.snapshot.state!;
+      const active = seq.collection
+        ? seq.collection.dealer
+        : seq.deal && seq.elapsed < seq.deal.lift - 0.14
+          ? seq.deal.cutter
+          : game.dealer;
+      const gathering = seq.deal && seq.elapsed >= seq.deal.gather[this.perspective] - 0.17;
+      const own = active === this.perspective || gathering;
+      const side = own ? 0 : seatPoint(active - this.perspective, this.players, 0, 0, 0.48).x;
+      const narrow = THREE.MathUtils.smoothstep(1.4 - this.camera.aspect, 0, 0.9);
+      if (seq.deal)
+        settle =
+          1 -
+          THREE.MathUtils.smoothstep(
+            seq.elapsed,
+            seq.deal.duration - 0.37,
+            seq.deal.duration - 0.05,
+          );
+      dip = Math.min(0, (own ? -0.815 : -0.407) - this.look.pitch);
+      pan = -side * narrow * 0.9;
+      if (seq.collection) {
+        // Follow the initial reach, then keep the view steady while the piles slide.
+        reach =
+          (this.handling[this.perspective]?.reach ?? 0) *
+          (1 - THREE.MathUtils.smoothstep(seq.elapsed, 1.06, 1.51));
+        const passing = THREE.MathUtils.smoothstep(seq.elapsed, 1.69, 2.57);
+        const angle = THREE.MathUtils.lerp(-0.685, own ? -0.815 : -0.407, passing);
+        dip = Math.min(0, angle - this.look.pitch);
+        const oldDealer = seq.collection.previous === this.perspective;
+        const vira = oldDealer
+          ? -0.405 * narrow * THREE.MathUtils.smoothstep(seq.elapsed, 0.74, 1.27)
+          : 0;
+        pan = THREE.MathUtils.lerp(vira, pan, passing);
+      }
+    }
+    if (
+      !seq &&
+      this.collected?.cameraGeneration === this.cameraGeneration &&
+      this.snapshot?.state?.phase === 'hand_over'
+    ) {
+      dip = this.packetLook.pitch;
+      pan = this.packetLook.yaw;
+    }
+    this.packetLook.pitch = damp(this.packetLook.pitch, dip, dt, 10);
+    this.packetLook.yaw = damp(this.packetLook.yaw, pan, dt, 9);
+    if (Math.abs(this.packetLook.pitch - dip) < 0.001) this.packetLook.pitch = dip;
+    if (Math.abs(this.packetLook.yaw - pan) < 0.001) this.packetLook.yaw = pan;
+    if (!settle) this.packetLook.pitch = this.packetLook.yaw = 0;
+    // Turn about the neck. The small lateral travel separates the sill,
+    // wires and skyline at a side glance while keeping the fan centred.
+    const turn = this.look.yaw;
+    const travel = 0.113 * THREE.MathUtils.smoothstep(Math.abs(turn), 0.21, 0.85);
+    this.packetLook.lean = damp(this.packetLook.lean, reach, dt, 10);
+    const leaning = this.packetLook.lean;
+    const eye = seatPoint(
+      this.perspective,
+      this.players,
+      -travel * Math.sin(turn),
+      eyeHeight,
+      eyeDistance + travel * (1 - Math.cos(turn)) - 0.089 * leaning,
+    );
     this.camera.position.set(eye.x, eye.y, eye.z);
     this.camera.rotation.set(
-      this.look.pitch,
-      seatYaw(this.perspective, this.players) + this.look.yaw,
+      this.look.pitch + this.packetLook.pitch * settle - 0.076 * leaning,
+      seatYaw(this.perspective, this.players) + this.look.yaw + this.packetLook.yaw * settle,
       0,
       'YXZ',
     );
     const target = liftForPitch(this.look.pitch);
-    this.ownLook = this.props.reducedMotion ? target : damp(this.ownLook, target, dt, 15);
+    this.ownLook =
+      this.props.reducedMotion || Math.abs(target - this.ownLook) < 0.0001
+        ? target
+        : damp(this.ownLook, target, dt, 15);
   }
 
   private publishPose(time: number, keepalive = false) {
@@ -1068,11 +1480,25 @@ export class TableScene {
       const own = seat === this.perspective;
       look.yaw = damp(look.yaw, (pose?.yaw ?? 0) * 0.0086, dt, 15);
       look.pitch = damp(look.pitch, -(pose?.pitch ?? 0) * 0.0048, dt, 15);
+      const play = this.reaches.get(seat);
+      const elapsed = play ? this.time - play.started : 0;
+      if (elapsed >= returnHand) this.reaches.delete(seat);
+      const reach = play && elapsed < returnHand ? reachAt(play.path, elapsed) : undefined;
       this.fitHeldCards(seat, blend);
       if (!avatar.object.visible) continue;
       const reading = this.mouthLevels.get(seat);
       const mouth = reading?.userID === this.snapshot?.seats[seat]?.id ? reading?.level : 0;
-      avatar.update(dt, own ? undefined : look, mouth, this.grips[seat], !this.props.reducedMotion);
+      const liveLook = !!pose && (Math.abs(pose.yaw) > 5 || Math.abs(pose.pitch) > 40);
+      avatar.update(
+        dt,
+        own ? undefined : look,
+        mouth,
+        this.grips[seat],
+        !this.props.reducedMotion,
+        liveLook,
+        reach,
+        this.handling[seat],
+      );
     }
   }
 
@@ -1090,10 +1516,10 @@ export class TableScene {
     this.labelView.copy(this.camera.matrixWorld);
     this.labelProjection.copy(this.camera.projectionMatrix);
     for (const [seat, label] of this.labels) {
-      const point = seatPoint(seat, this.players, 0, 1.52, seatDistance - 0.13);
+      const point = seatPoint(seat, this.players, 0, 1.485, seatDistance - 0.13);
       this.projection.set(point.x, point.y, point.z).project(this.camera);
       const { x, y, z } = this.projection;
-      const visible = z > 0 && z < 1 && x > -1 && x < 1 && y > -1 && y < 1;
+      const visible = z > 0 && z < 1 && x > -1 && x < 1 && y > -1 && y < this.labelCeiling;
       label.hidden = !visible;
       if (visible) {
         label.style.left = `${(x + 1) * 50}%`;
@@ -1102,45 +1528,50 @@ export class TableScene {
     }
   }
 
-  private advanceTimeline() {
-    if (this.isDealing && this.drawEnd && this.time >= this.drawEnd) {
-      this.drawEnd = 0;
-      this.setDealing(this.schedule.some(({ action }) => action.type === 'deal'));
-    }
+  private advanceTimeline(dt: number) {
+    if (this.sequence) this.advanceDeck(dt);
     if (this.cueUntil && this.time >= this.cueUntil) {
       this.cueUntil = 0;
       this.callbacks.cue(null);
     }
-    if (this.time >= this.finishAt && this.schedule.length) {
+    if (!this.sequence && this.time >= this.finishAt && this.schedule.length) {
       const next = this.schedule.shift()!;
       this.finishAt =
         this.time + this.playAction(next.action, next.snapshot, next.cameraGeneration);
-    }
-    if (this.revealTasks.length) {
-      const future = [];
-      for (const task of this.revealTasks) {
-        if (task.time <= this.time) task.callback();
-        else future.push(task);
-      }
-      this.revealTasks = future;
     }
     if (
       this.snapshot &&
       this.cardsDirty &&
       !this.flights.size &&
       !this.schedule.length &&
-      !this.revealTasks.length &&
+      !this.sequence &&
       this.time >= this.finishAt
     ) {
       this.cardsDirty = false;
-      this.displayCards(this.snapshot);
+      if (this.collected?.hand !== this.snapshot.state?.handNumber)
+        this.displayCards(this.snapshot);
     }
   }
 
   private advanceFlights() {
     for (const [card, flight] of this.flights) {
       if (flight.started > this.time) continue;
-      const progress = Math.min(1, (this.time - flight.started) / flight.duration);
+      const elapsed = this.time - flight.started;
+      if ('path' in flight) {
+        const { x, y, z, pitch, roll, scale } = paperAt(flight.path, elapsed);
+        const pose = this.transform(flight.seat, x, y, z, pitch, roll, this.heldTransform);
+        pose.scale = scale;
+        this.setPlace(card, pose);
+        if (card.object.morphTargetInfluences)
+          card.object.morphTargetInfluences[0] = flexAt(elapsed);
+        if (flight.sound && elapsed >= touchFelt) {
+          this.callbacks.landed(flight.sound);
+          flight.sound = undefined;
+        }
+        if (elapsed >= flight.duration) this.flights.delete(card);
+        continue;
+      }
+      const progress = Math.min(1, elapsed / flight.duration);
       const eased = 1 - (1 - progress) ** 2;
       const to = flight.to();
       card.object.position.lerpVectors(flight.from.position, to.position, eased);
@@ -1151,8 +1582,6 @@ export class TableScene {
       );
       if (progress === 1) {
         this.flights.delete(card);
-        flight.landed?.();
-        if (flight.sound) this.callbacks.landed(flight.sound);
       }
     }
   }
@@ -1171,7 +1600,15 @@ export class TableScene {
       false,
     );
     this.camera.aspect = width / height;
+    // The compact scoreboard and vira share the full top strip on phones.
+    this.labelCeiling = width < 560 ? 1 - (2 * 120) / height : 1;
+    this.labelsDirty = true;
     this.ownFanScale = fanScale(this.camera.aspect, height);
+    if (this.handFramed) {
+      const target = this.playableLook();
+      if (this.cantoCamera) this.cantoCamera.returnTo = target;
+      else this.focus = target;
+    }
     this.camera.fov = cameraFieldOfView(this.camera.aspect);
     this.camera.updateProjectionMatrix();
     this.resizePending = false;
@@ -1188,15 +1625,27 @@ export class TableScene {
     this.time += dt;
     try {
       if (this.resizePending) this.resize();
+      // Sample a deck action against real time, even if a frame was lost
+      // to shader compilation. The skeletal mixer keeps its bounded step.
+      const step = this.lastDeckFrame === undefined ? dt : (ms - this.lastDeckFrame) / 1000;
+      this.advanceTimeline(step);
+      this.lastDeckFrame = this.sequence ? ms : undefined;
       this.updateLook(dt);
-      this.advanceTimeline();
       this.updateAvatars(dt);
+      if (!this.props.reducedMotion) this.cableway?.update(dt);
       this.advanceFlights();
+      if (this.glow?.visible) {
+        const elapsed = this.time - this.glowStart;
+        this.glow.visible = elapsed < 1.1;
+        this.glow.material.opacity = 1 - THREE.MathUtils.smoothstep(elapsed, 0.54, 1.1);
+        this.glow.scale.setScalar(1 + 0.065 * Math.sin(Math.min(1, elapsed / 0.42) * Math.PI));
+      }
       for (const [seat, cards] of this.held) {
         for (const [index, card] of cards) {
           if (!this.flights.has(card)) this.setPlace(card, this.positionHeld(seat, index));
         }
       }
+      this.cardSet?.updateShadows(this.played.values(), this.loose, this.vira);
       this.renderer.render(this.world, this.camera);
       this.updateLabels();
       if (!this.ready && !this.resizePending) {
@@ -1206,24 +1655,34 @@ export class TableScene {
       this.publishPose(ms);
       if (
         this.focus ||
+        (!this.collected && (this.packetLook.pitch || this.packetLook.yaw)) ||
         this.flights.size ||
         this.schedule.length ||
-        this.revealTasks.length ||
+        this.sequence ||
         this.cueUntil ||
         this.cardsDirty ||
         this.motionUntil > this.time ||
-        this.finishAt > this.time ||
-        this.drawEnd
+        this.finishAt > this.time
       )
         this.invalidate();
-      else this.framePacer.reset();
+      else if (
+        !this.props.reducedMotion &&
+        this.snapshot?.state?.phase === 'playing' &&
+        !this.snapshot.paused &&
+        !this.snapshot.cpuPaused &&
+        this.avatars.some((avatar, seat) => seat !== this.perspective && avatar.object.visible)
+      ) {
+        // Let input and server events preempt the low-rate idle pass. Keep
+        // the pacer's last timestamp so a blink still takes real seconds.
+        this.idleTimer = setTimeout(() => this.invalidate(), this.quality.shadows ? 50 : 75);
+      } else this.framePacer.reset();
     } catch {
       this.fail();
     }
   };
 
   private pick(clientX: number, clientY: number, includeFlights = false) {
-    if (!this.ready) return;
+    if (!this.ready || this.sequence) return;
     const rect = this.canvas.getBoundingClientRect();
     this.pointer.set(
       ((clientX - rect.left) / rect.width) * 2 - 1,
@@ -1238,6 +1697,12 @@ export class TableScene {
       false,
     );
     if (!hit) return;
+    // Only the tucked vira can sit beneath the stock. Avoid testing all
+    // forty leaves for every pointer move over bare felt.
+    if (hit.object === this.vira?.object) {
+      const [cover] = this.ray.intersectObject(this.cardSet!.stock, false);
+      if (cover && cover.distance < hit.distance) return;
+    }
     const visual = cards.find((card) => card.object === hit.object);
     if (visual) return { visual, front: (hit.face?.normal.z ?? 0) > 0.99, distance: hit.distance };
   }
@@ -1320,6 +1785,7 @@ export class TableScene {
     this.canceled = true;
     this.drawing = false;
     cancelAnimationFrame(this.frame);
+    clearTimeout(this.idleTimer);
     clearInterval(this.poseTimer);
     this.observer.disconnect();
     this.canvas.removeEventListener('webglcontextlost', this.contextLost);
@@ -1327,9 +1793,11 @@ export class TableScene {
     this.clearCards();
     for (const avatar of this.avatars) avatar.dispose();
     if (this.asset) disposeScene(this.asset.scene);
+    this.cableway?.stopAllAction();
     if (this.room) disposeScene(this.room);
     this.labels.clear();
     disposeScene(this.contacts);
+    if (this.glow) disposeScene(this.glow);
     this.cardSet?.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();

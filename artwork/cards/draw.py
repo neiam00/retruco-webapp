@@ -1,7 +1,8 @@
 """Redraw the 40-card Retruco baraja and its shared back with stock Python."""
+import re
 from pathlib import Path
 from engraving import *
-from suits import numbered
+from suits import numbered, cameo
 from courts import court
 
 ROOT=Path(__file__).resolve().parent
@@ -35,48 +36,115 @@ FIGURES = {
                'L2.55 7.85 H1.51 L2.09 6.42 H3.17 L5.42 2.25 H2.38 Q1.58 2.25 1.37 3.57 H0Z'),
 }
 
-# Optical registration of crowded plates within the inner rules. The offsets
-# leave room around the small indices, particularly a horse's muzzle or heel.
-PLATE_REGISTRATION = {
-    'coins': {1: (1, 0, -.35), 10: (1, 2, 2.30), 11: (.935, 1, 0), 12: (.985, -3.3, 3.30)},
-    'cups': {10: (.986, -1.15, 3.13), 11: (.955, .85, -1.20), 12: (.95, -3.85, 1)},
-    'swords': {4: (.985, 0, -.20), 11: (.89, 2.50, 0), 12: (.945, -2.20, .95)},
-    'clubs': {1: (1, -.60, 0), 4: (.97, 0, 0), 6: (.98, 0, 0), 7: (.98, 0, 0),
-              10: (.99, 1.25, 2.50), 11: (.935, .75, -1.50), 12: (.98, -2.3, 3.60)},
+# Optical adjustments for crowded corners. Each entry scales the plate about
+# its centre, then shifts it clear of the printed rank and the border.
+# Values are (horizontal scale, vertical scale, x offset, y offset).
+CLASSIC_REGISTER = {
+    ('coins', 1): (0.978, 0.978, 0, -0.35),
+    ('coins', 10): (1, 1, 2.7, 2.3),
+    ('coins', 11): (0.935, 0.935, -0.5, -1.1),
+    ('coins', 12): (0.975, 0.975, -1.481, 3.667),
+    ('cups', 10): (0.986, 0.986, 0.38, 3.13),
+    ('cups', 11): (0.941, 0.95, -0.153, -1.55),
+    ('cups', 12): (0.95, 0.931, -3.85, 0.58),
+    ('swords', 4): (0.985, 0.985, 0, -0.2),
+    ('swords', 11): (0.89, 0.872, 2.5, -2.178),
+    ('swords', 12): (0.945, 0.945, -2.2, 0.95),
+    ('clubs', 1): (1, 1, -0.6, 0),
+    ('clubs', 4): (0.96, 0.951, 0, 0),
+    ('clubs', 6): (0.98, 0.98, 0, 0),
+    ('clubs', 7): (0.98, 0.98, 0, 0),
+    ('clubs', 10): (0.99, 0.99, 3.1, 2.5),
+    ('clubs', 11): (0.924, 0.906, 1.4, -4.004),
+    ('clubs', 12): (0.98, 0.98, -1, 3.6),
+}
+
+TABLE_REGISTER = {
+    ('coins', 1): (0.936, 0.968, 0, -0.946),
+    ('coins', 3): (0.987, 0.976, 0.6, 0),
+    ('coins', 4): (0.962, 0.966, 0, 0),
+    ('coins', 5): (0.962, 0.966, 0, 0),
+    ('coins', 6): (0.962, 0.966, 0, 0),
+    ('coins', 7): (0.962, 0.966, 0, 0),
+    ('coins', 10): (0.965, 0.98, 3.7, 2.25),
+    ('coins', 11): (0.926, 0.896, -1.1, -1.554),
+    ('coins', 12): (0.948, 0.941, -0.848, 4.539),
+    ('cups', 4): (1, 1, 0, 0.4),
+    ('cups', 7): (0.958, 0.946, 0, 0),
+    ('cups', 10): (0.947, 0.965, 0.323, 3.065),
+    ('cups', 11): (0.931, 0.891, 1.645, -3.044),
+    ('cups', 12): (0.941, 0.902, -4.212, -0.741),
+    ('swords', 4): (0.946, 0.964, 0, -0.196),
+    ('swords', 10): (1, 1, 0.9, 0),
+    ('swords', 11): (0.862, 0.84, 2.72, -3.138),
+    ('swords', 12): (0.925, 0.945, -3.6, 0.95),
+    ('clubs', 1): (0.956, 0.987, -1.274, 0),
+    ('clubs', 4): (0.885, 0.91, 0, 0),
+    ('clubs', 6): (0.924, 0.946, 0, 0),
+    ('clubs', 7): (0.927, 0.946, 0, 0),
+    ('clubs', 10): (0.94, 0.975, 3.5, 2.46),
+    ('clubs', 11): (0.883, 0.855, 1.338, -4.006),
+    ('clubs', 12): (0.945, 0.937, 1.636, 4.042),
 }
 
 
-def corner_rank(rank):
+def figure(rank):
+    # Keep a common die for the book-size and table-size indices.
     letters = ''
     offset = 0
     for digit in str(rank):
         width, outline = FIGURES[digit]
         letters += f'<path transform="translate({offset:g})" d="{outline}" fill-rule="evenodd"/>'
-        offset += width + 1.20
-    return g(f'<g fill="#27221e">{letters}</g>', 'translate(11.6 11.4) scale(.55 .56)', name=f'Rank {rank}')
+        offset += width + 1.36
+    return f'<g id="figures" stroke-linejoin="round">{letters}</g>'
 
 
-def pintas(suit):
+def corner_rank(rank,view):
+    # Foreshortening takes most of the height out of a seated player's view.
+    # A larger impression in the outer margin leaves the central print intact.
+    if view == 'table':
+        placement=f'translate(7.44 7.74) scale({1.024 if rank>=10 else 1.169} 1.301)'
+        weight=.54
+    else:
+        placement='translate(9.67 9.93) scale(0.788 0.915)'
+        weight=0.38
+    reserve=f'<use href="#figures" fill="{PAPER}" stroke="{PAPER}" stroke-width="2.36"/>'
+    ink=f'<use href="#figures" fill="#111319" stroke="#111319" stroke-width="{weight}"/>'
+    return g(reserve+ink,placement,name=f'Rank {rank}')
+
+
+def pintas(suit,view):
     """Traditional top and bottom suit breaks in the printed inner frame."""
     n=SUITS.index(suit)
-    left, right = 9.3, 79.7
-    # Each suit divides about one third of the rule into blank spaces,
-    # distributed across its one, two or three interruptions.
-    gaps = ((), ((32.8, 56.2),), ((25.2, 36.8), (52.2, 63.8)),
-            ((20.1, 27.8), (40.65, 48.35), (61.2, 68.9)))[n]
-    spans = zip([left] + [end for _, end in gaps], [start for start, _ in gaps] + [right])
-    b = line(f'M{left} 9.6 V123.4 M{right} 9.6 V123.4', .60)
-    for x0, x1 in spans:
-        for y in (9.6, 123.4):
-            b += f'<path d="M{x0:g} {y}H{x1:g}" stroke="{INK}" stroke-width=".80" stroke-linecap="butt"/>'
+    left,top,weight = {'classic':(7.7,7.95,0.96), 'table':(5.36,5.55,1.32)}[view]
+    right, bottom=89-left,133-top
+    # One third of the rule is divided among the gaps of the marked suits.
+    gap=(right-left)/(3*n) if n else 0
+    width=(right-left-n*gap)/(n+1)
+    b=line(f'M{left} {top}V{bottom} M{right} {top}V{bottom}',weight*.72)
+    for i in range(n+1):
+        start=left+i*(width+gap)
+        for y in (top,bottom):
+            b+=f'<path d="M{start:g} {y:g}h{width:g}" stroke="{INK}" stroke-width="{weight}" stroke-linecap="butt"/>'
     return g(b,name=f'{n} suit breaks on each horizontal rule')
+
+
+def impression(suit,rank,view):
+    index=corner_rank(rank,view)
+    # Clear the tall figures without covering the horse's feet or a
+    # corner pip. Only the crowded dies need moving inside the wider rule.
+    register=TABLE_REGISTER if view=='table' else CLASSIC_REGISTER
+    sx,sy,dx,dy=register.get((suit,rank),(1,1,0,0))
+    picture=g('<use href="#illustration"/>',
+              f'translate({44.5+dx:g} {66.5+dy:g}) scale({sx} {sy}) translate(-44.5 -66.5)')
+    return picture+pintas(suit,view)+index+g(index,'rotate(180 44.5 66.5)')
 
 
 def back():
     """Two-way, single-ink back: a diaper field between two engraved rosettes."""
-    carmine = '#8b3240'
-    reserve = '#fff9eb'
-    linework = '#eaccc6'
+    carmine = '#99212b'
+    reserve = '#fffdf5'
+    linework = '#f4bbb4'
     b = p('M4.45 4.45 H84.55 V128.55 H4.45Z',carmine,0)
     for offset, width in [(5.48,.48),(6.50,.20),(8.0,.57),(8.82,.18)]:
         b+=p(f'M{offset} {offset} H{89-offset} V{133-offset} H{offset}Z','none',width,reserve)
@@ -89,6 +157,11 @@ def back():
           +c(5.5,5.5,.34,reserve,'none',0))
     b+='<defs><pattern id="diaper" x="0.5" y=".5" width="11" height="11" patternUnits="userSpaceOnUse">'+tile+'</pattern></defs>'
     b+=p('M9.25 9.25 H79.75 V123.75 H9.25Z','url(#diaper)',0)
+    # Reuse the cameo as a two-ink engraving.
+    def separate(match):
+        red,green,blue=bytes.fromhex(match.group(0)[1:])
+        return carmine if red+green+blue<456 else reserve
+    portrait=re.sub(r'#[a-fA-F0-9]{6}',separate,cameo())
     for angle in (0,180):
         top=''
         # Corner shells and sprays run under the rosette’s outer rings.
@@ -110,14 +183,25 @@ def back():
                 points.append(f'{r*cos(t):.2f} {1.115*r*sin(t):.2f}')
             rosette+=line('M'+' L'.join(points)+'Z',.20,linework if j%2 else reserve)
         rosette+=ellipse(0,0,18.21,20.26,'none',reserve,.40)+ellipse(0,0,17.45,19.42,'none',reserve,.18)
-        petal=(line('M0 -1.25 Q-1.47 -7.30 -4.01 -11.12 Q-6.04 -14.56 -3.39 -16.92 '
-                    'Q-2.23 -17.98 -.17 -18.42 Q1.77 -18.09 3.60 -16.55 Q6.03 -14.50 4.01 -11.17 '
-                    'Q1.48 -7.31 0 -1.25Z M0 -3.30 Q-.87 -8.69 -2.54 -11.98 Q-4.70 -15.68 -.13 -17.20 '
-                    'Q4.41 -15.66 2.47 -11.86 Q.71 -8.50 0 -3.30Z M0 -5.06 Q-1.63 -10.93 -1.69 -13.22 '
-                    'Q-1.68 -15.16 0 -16 Q1.63 -15.21 1.68 -13.14 Q1.56 -11.09 0 -5.06Z',.24,reserve))
-        rosette+='<g transform="scale(1 1.113)">'+''.join(g(petal,f'rotate({i*30})') for i in range(12))+'</g>'
-        rosette+=ellipse(0,0,3.65,4.0,carmine,reserve,.35)+ellipse(0,0,2.83,3.14,'none',reserve,.21)
-        rosette+=p('M0 -2.03 Q.35 -.35 1.87 0 Q.35 .35 0 2.03 Q-.35 .35 -1.87 0 Q-.35 -.35 0 -2.03Z',reserve,0)
+        # Borrow the wreath and profile from the two maker's cards on the
+        # reference sheet. A two-way red print remains distinct from an oro.
+        for j in range(48):
+            rosette+=g(line('M0 -17.2 L.38 -15.82',.21,linework),f'scale(1 1.113) rotate({7.5*j})')
+        rosette+=ellipse(0,-1.12,10.95,11.32,reserve,reserve,.31)
+        rosette+=ellipse(0,-1.12,10.14,10.53,'none',carmine,.25)
+        rosette+=put(portrait,-.5,-.62,.895)
+        for sign in (-1,1):
+            laurel=line('M.1 15 Q-16 13.8 -12.39 -8.2',.52,reserve)
+            for j in range(10):
+                t=(j+1)/11
+                a=pi*(.53+t*.64)
+                x,y=13*cos(a),14*sin(a)
+                sprig=p('M0 0 Q-1.85 -2.57 .3 -5 Q1.91 -2.95 0 0Z',reserve,.22,carmine)
+                sprig+=line('M0 0 L.26 -3.85',.18,carmine)
+                laurel+=put(sprig,x,y,.92,180*a/pi+150)
+                if j%3==1: laurel+=c(x,y,.81,reserve,carmine,.25)
+            rosette+=g(laurel,f'scale({sign} 1)')
+        rosette+=put(palmette().replace(GOLD,reserve).replace(INK,carmine).replace(OCHRE,carmine),0,17,.79)
         top+=g(rosette,'translate(44.5 37.0)')
         b+=g(top,f'rotate({angle} 44.5 66.5)')
     b+=p('M35.13 66.5 Q41.78 66.11 44.5 62.67 Q47.22 66.11 53.87 66.5 '
@@ -165,12 +249,13 @@ def write(stem,body):
 def render():
     for s,suit in enumerate(SUITS):
         for rank in RANKS:
-            idx=corner_rank(rank)
             body=court(s,rank) if rank>=10 else numbered(suit,rank)
-            if rank in PLATE_REGISTRATION[suit]:
-                size, dx, dy = PLATE_REGISTRATION[suit][rank]
-                body = g(body, f'translate({44.5+dx:g} {66.5+dy:g}) scale({size:g}) translate(-44.5 -66.5)')
-            write(f'card_{suit}_{rank:02}',printed_plate(body)+pintas(suit)+idx+g(idx,'rotate(180 44.5 66.5)'))
+            # Both print sizes live in the master. The atlas builder selects
+            # the larger indices before rasterising the same vector artwork.
+            marks=('<defs><g id="illustration">'+printed_plate(body)+'</g>'+figure(rank)+
+                   ''.join(f'<g id="{view}">'+impression(suit,rank,view)+'</g>'
+                           for view in ('classic','table'))+'</defs>')
+            write(f'card_{suit}_{rank:02}',marks+'<use href="#classic"/>')
     write('card_back',back())
 
 if __name__=='__main__':

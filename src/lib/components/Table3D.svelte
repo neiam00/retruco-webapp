@@ -1,8 +1,10 @@
 <script lang="ts">
-  import { Focus, Layers } from '@lucide/svelte';
+  import CantoFlash from './CantoFlash.svelte';
+  import { Focus, Layers, AudioLines, ChevronDown } from '@lucide/svelte';
   import { browser } from '$app/env';
   import { untrack } from 'svelte';
   import { on } from 'svelte/events';
+  import type { CardSound } from '#lib/card-sounds.js';
   import { cardName, cardURL } from '#lib/cards.js';
   import type { Card, Snapshot } from '#lib/protocol.js';
   import { subscribeMouthLevels } from '#lib/voice-levels.js';
@@ -14,8 +16,8 @@
     tableQuality,
     type QualitySetting,
   } from '#lib/table3d/preferences.js';
-  import { sceneIdentity, viewSeat } from '#lib/table3d/presentation.js';
-  import type { PointerLabel, TableCue, TableScene } from '#lib/table3d/scene.js';
+  import { sceneIdentity, viewSeat, type TableCue } from '#lib/table3d/presentation.js';
+  import type { PointerLabel, TableScene } from '#lib/table3d/scene.js';
 
   const maxTapMs = 260;
   const touchDragSlop = 8;
@@ -44,6 +46,7 @@
   let {
     snapshot,
     resetKey = 0,
+    localCut,
     visible = false,
     quality,
     canSelectCard = false,
@@ -56,11 +59,13 @@
     onfailure,
     ondealing = () => {},
     onlanded = () => {},
+    onoutcome,
     onpose = () => {},
     onselect,
   }: {
     snapshot: Snapshot;
     resetKey?: number;
+    localCut?: number;
     visible?: boolean;
     quality: QualitySetting;
     canSelectCard?: boolean;
@@ -72,7 +77,8 @@
     onready: () => void;
     onfailure: () => void;
     ondealing?: (value: boolean) => void;
-    onlanded?: (kind: 'deal' | 'play') => void;
+    onlanded?: (kind: CardSound) => void;
+    onoutcome?: (snapshot: Snapshot) => void;
     onpose?: (value: HeadPose | null) => void;
     onselect?: (index: number) => void;
   } = $props();
@@ -154,6 +160,9 @@
           dealing: (value) => {
             if (isCurrent()) ondealing(value);
           },
+          outcome: (frame) => {
+            if (isCurrent() && visible) onoutcome?.(frame);
+          },
           landed: (kind) => {
             if (isCurrent()) onlanded(kind);
           },
@@ -204,7 +213,7 @@
     return (element: HTMLElement) => scene?.attachLabel(seat, element);
   }
   $effect(() => {
-    scene?.receive(snapshot, resetKey);
+    scene?.receive(snapshot, resetKey, localCut);
   });
   $effect(() => {
     const current = scene;
@@ -418,7 +427,7 @@
           {@attach seatLabel(index)}
         >
           {seat.name}
-          {#if speaking?.seat === index}<span>{speaking.label}</span>{/if}
+          {#if speaking?.seat === index}<AudioLines size={15} aria-hidden="true" />{/if}
         </span>
       {/if}
     {/each}
@@ -454,6 +463,7 @@
           <span>
             Vira <strong>{cardName(vira)}</strong>
           </span>
+          <ChevronDown size={13} aria-hidden="true" />
         </button>
         <div id={cardDetailsId} class="card-details" hidden={!cardsExpanded}>
           {#if cardsExpanded}
@@ -474,10 +484,7 @@
         {/if}
       </div>
     {/if}
-    {#if speaking}<p class="canto-caption" role="status">
-        <strong>{speaking.name}</strong>
-        {speaking.label}
-      </p>{/if}
+    {#if speaking}<CantoFlash cue={speaking} immersive />{/if}
     {#if closeUp && closeUp.context === selectionContext}
       <img
         class="card-close-up"
@@ -560,16 +567,20 @@
     pointer-events: none;
   }
 
-  .avatar-name span {
-    display: block;
-    color: #f5d785;
-    padding: 2px 0 1px;
-    font-size: 0.92em;
+  .avatar-name.current-turn {
+    border-color: #ffd477;
+    box-shadow: inset 0 -2px #f8c962;
   }
-
-  .avatar-name.current-turn,
   .avatar-name.active-speaker {
-    border-color: #e3c080;
+    background: #ffe19b;
+    color: #17241d;
+    font-weight: 700;
+    border-color: #3a220e;
+  }
+  .avatar-name :global(svg) {
+    display: inline;
+    vertical-align: middle;
+    margin-left: 4px;
   }
 
   .camera-controls button {
@@ -647,7 +658,7 @@
   .plays-label {
     margin: 0 0 4px;
     color: #d1d9b9;
-    font-weight: 750;
+    font-weight: 600;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -714,27 +725,6 @@
     }
   }
 
-  .canto-caption {
-    position: absolute;
-    bottom: var(--table-caption-bottom, calc(158px + env(safe-area-inset-bottom)));
-    left: 50%;
-    transform: translateX(-50%);
-    margin: 0;
-    width: max-content;
-    max-width: calc(100% - 116px);
-    padding: 5px 8px;
-    color: #fff2ca;
-    background: #17241ef2;
-    border-radius: 7px;
-    font-size: 0.8rem;
-    pointer-events: none;
-  }
-
-  .canto-caption strong {
-    color: #d5d1b9;
-    margin-right: 0.4em;
-  }
-
   .held-card-label {
     position: fixed;
     z-index: 3;
@@ -759,5 +749,94 @@
     transform: translateX(-50%);
     filter: drop-shadow(0 3px 6px #08140f80);
     pointer-events: none;
+  }
+
+  .avatar-name {
+    border-radius: 8px;
+    background: #0c231fe6;
+    font-weight: 650;
+    line-height: 1.3;
+  }
+  .camera-controls {
+    gap: 0;
+    border-radius: 13px;
+    overflow: hidden;
+    background: #0d2723f7;
+    box-shadow:
+      0 0 0 1px #d4ead632,
+      0 3px 8px #02161340;
+  }
+  .camera-controls button {
+    background: none;
+    border: 0;
+    border-radius: 0;
+  }
+  .camera-controls button + button {
+    border-top: 1px solid #d4ead632;
+  }
+  .camera-controls button:focus-visible {
+    outline: 2px solid #ffcf69;
+    outline-offset: -3px;
+  }
+  .table-cards {
+    gap: 2px;
+  }
+  .vira-button,
+  .played-preview,
+  .card-details {
+    background: #0d2723f5;
+    border-color: #d4ead638;
+  }
+  .vira-button {
+    color: #f6d68e;
+    font-weight: 625;
+  }
+  .vira-button[aria-expanded='true'] :global(svg) {
+    transform: rotate(180deg);
+  }
+  .vira-button strong {
+    font-weight: 675;
+    color: #fff8e4;
+  }
+  .played-preview {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+    padding: 4px 7px;
+    border-radius: 8px;
+  }
+  .played-preview .plays-label {
+    font-size: 10px;
+    margin: 0;
+    max-width: 67px;
+  }
+  .played-preview li {
+    position: relative;
+    overflow: hidden;
+  }
+  .played-preview li span {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .played-preview img {
+    width: 15px;
+    height: 23px;
+  }
+  .played-preview ol {
+    gap: 3px;
+  }
+  @media (max-width: 410px) {
+    .played-preview .plays-label {
+      max-width: 56px;
+    }
+    .vira-button {
+      gap: 4px;
+      padding: 3px 5px;
+      font-size: 11px;
+    }
   }
 </style>

@@ -1,6 +1,15 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
+  import {
+    cueDuration,
+    sceneIdentity,
+    tableCue,
+    tableOutcome,
+    type TableOutcome,
+    visualChanges,
+    type TableCue,
+  } from '#lib/table3d/presentation.js';
   import { CardMotion } from '#lib/card-motion.js';
   import { preloadDeck } from '#lib/card-preload.js';
   import { CardSounds } from '#lib/card-sounds.js';
@@ -34,6 +43,14 @@
     X,
     Volume2,
     VolumeX,
+    Coins,
+    Swords,
+    Layers,
+    Flame,
+    TrendingUp,
+    Hand,
+    Flower2,
+    Clock3,
     MoreHorizontal,
     List,
     Menu,
@@ -46,6 +63,7 @@
   import ChatPanel from '#lib/components/ChatPanel.svelte';
   import CantoHistory from '#lib/components/CantoHistory.svelte';
   import HandRecap from '#lib/components/HandRecap.svelte';
+  import TableResult from './TableResult.svelte';
   import FeltTable from '#lib/components/FeltTable.svelte';
   import Table3D from '#lib/components/Table3D.svelte';
   import TableRenderSettings from '#lib/components/TableRenderSettings.svelte';
@@ -58,7 +76,7 @@
   import Hierarchy from '#lib/components/Hierarchy.svelte';
   import { api, ApiError, socketURL } from '#lib/api.js';
   import { displayNameError, focusField, focusAlert } from '#lib/form-validation.js';
-  import { cardName } from '#lib/cards.js';
+  import { cardName, cardURL } from '#lib/cards.js';
   import { declarations, commandLabel } from '#lib/command-labels.js';
   import { CPUController, type CPUStatus } from '#lib/cpu/controller.js';
   import { MatchStream, type GameUpdateMessage, type SnapshotMessage } from '#lib/match-stream.js';
@@ -128,6 +146,7 @@
   let stackMode = $state(false);
   let burnMode = $state(false);
   let cutPoint = $state(20);
+  let submittedCut = $state<{ game: number; hand: number; point: number }>();
   let raise = $state(2);
   let now = $state(Date.now());
   let offset = $state(0);
@@ -147,6 +166,96 @@
   let sceneDealing = $state(false);
   let wardrobeOpen = $state(false);
   let sceneReset = $state(0);
+  let classicCue = $state.raw<TableCue>();
+  let cueTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function clearCue() {
+    clearTimeout(cueTimer);
+    classicCue = undefined;
+  }
+
+  function showCanto(previous: Snapshot | null, next: Snapshot) {
+    if (
+      !previous ||
+      !connected ||
+      document.hidden ||
+      sceneReady ||
+      sceneIdentity(previous) !== sceneIdentity(next) ||
+      previous.state?.handNumber !== next.state?.handNumber
+    ) {
+      clearCue();
+      return;
+    }
+    if (previous.events?.at(-1)?.id === next.events?.at(-1)?.id) return;
+    const call = visualChanges(previous, next).findLast((action) => action.type === 'canto');
+    if (call?.type !== 'canto') {
+      if (['play', 'burn', 'stack'].includes(next.events?.at(-1)?.event.type ?? '')) clearCue();
+      return;
+    }
+    clearCue();
+    classicCue = tableCue(call, next);
+    if (classicCue?.tone === 'truco') cardSounds.landed('knock');
+    cueTimer = setTimeout(clearCue, cueDuration * 1000);
+  }
+  // Announce a confirmed decision once, after the final Classic card
+  // lands or the 3D queue reaches the corresponding action.
+  let awaiting = $state.raw<{ frame: Snapshot; outcome: TableOutcome }>();
+  let prize = $state.raw<TableOutcome>();
+  let prizeTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function clearPrize() {
+    clearTimeout(prizeTimer);
+    awaiting = undefined;
+    prize = undefined;
+  }
+
+  function stageOutcome(previous: Snapshot | null, next: Snapshot) {
+    const before = previous?.state;
+    const after = next.state;
+    if (
+      !previous ||
+      !before ||
+      !after ||
+      document.hidden ||
+      next.paused ||
+      next.cpuPaused ||
+      next.updating ||
+      sceneIdentity(previous) !== sceneIdentity(next) ||
+      before.handNumber !== after.handNumber
+    ) {
+      clearPrize();
+      return;
+    }
+    if (before.phase === after.phase && before.round === after.round) {
+      if (after.phase === 'playing' && (after.pending || before.turn !== after.turn)) clearPrize();
+      return;
+    }
+    clearPrize();
+    const outcome = tableOutcome(before, after);
+    if (
+      !outcome ||
+      outcome.winner < 0 ||
+      (after.phase === 'match_over' && after.lastHand?.reason === 'forfeit')
+    )
+      return;
+    awaiting = { frame: next, outcome };
+    // A renderer reset must never leave the final controls hidden.
+    prizeTimer = setTimeout(clearPrize, 3000);
+  }
+
+  function revealOutcome(frame?: Snapshot) {
+    if (!awaiting || awaiting.frame !== frame || !frame?.state || document.hidden) return;
+    const outcome = awaiting.outcome;
+    const trick = outcome.type === 'trick';
+    const match = frame.state.phase === 'match_over';
+    clearPrize();
+    clearCue();
+    prize = outcome;
+    if (frame.seat >= 0 && outcome.winner === frame.seat % 2)
+      cardSounds.landed(trick ? 'vuelta' : match ? 'partida' : 'mano');
+    prizeTimer = setTimeout(clearPrize, trick ? 1550 : match ? 4100 : 2800);
+  }
+
   let cardPicker = $state(false);
   let poseReady = false;
   let poseTimer: ReturnType<typeof setTimeout> | undefined;
@@ -162,6 +271,7 @@
   >();
   const cardMotion = new CardMotion((moving) => {
     cardsMoving = moving;
+    if (!moving && !sceneReady) revealOutcome(awaiting?.frame);
   });
   const cardSounds = new CardSounds();
   let cardsMuted = $state(false);
@@ -224,6 +334,7 @@
 
   function setTableMode(mode: TableMode, persist = true) {
     if (tableMode === mode && !sceneFailed) return;
+    clearPrize();
     sceneReady = sceneFailed = sceneDealing = false;
     tableMode = mode;
     cardPicker = false;
@@ -241,6 +352,8 @@
   }
 
   function sceneLoaded() {
+    clearPrize();
+    clearCue();
     cardMotion.cancel();
     cardSounds.stop();
     clearCardLabel();
@@ -248,6 +361,7 @@
   }
 
   function sceneUnavailable() {
+    clearPrize();
     sceneReady = sceneDealing = false;
     sceneFailed = true;
     updateDeckPreload(snapshot);
@@ -256,8 +370,8 @@
 
   function updateDeckPreload(current: Snapshot | null) {
     if (
-      current?.state &&
-      current.state.phase !== 'match_over' &&
+      current &&
+      current.state?.phase !== 'match_over' &&
       (tableMode === 'classic' || sceneFailed)
     ) {
       stopPreloading ??= preloadDeck();
@@ -391,9 +505,6 @@
   }
   let spectator = $derived((snapshot?.seat ?? -1) < 0);
   let showCardPicker = $derived(sceneReady && !!game?.hand.length);
-  let showDeclaration = $derived(
-    !spectator && game?.phase === 'playing' && game.pending?.kind !== 'privo',
-  );
   let myTurn = $derived(
     connected &&
       !updating &&
@@ -401,6 +512,12 @@
       game?.turn === snapshot?.seat &&
       game?.phase === 'playing' &&
       !game?.pending,
+  );
+  let showDeclaration = $derived(
+    !spectator &&
+      game?.phase === 'playing' &&
+      game.pending?.kind !== 'privo' &&
+      (!game.pending || game.legal.length > 0 || !!declaration),
   );
   let seconds = $derived(
     snapshot?.deadline && !snapshot.deadline.startsWith('0001')
@@ -452,6 +569,21 @@
     availableActions.filter((command) => !primaryActions.includes(command)),
   );
 
+  let replying = $derived(!!game?.pending && responseActions.length > 0);
+  let cardChoice = $derived(burnMode || (stacking && canStack));
+  let prompt = $derived.by(() => {
+    if (!game || game.phase !== 'playing' || spectator) return '';
+    if (game.pending) {
+      if (!replying) return 'Esperando respuesta';
+      if (game.pending.kind === 'privo') return 'Tu respuesta';
+      return game.pending.value === 100
+        ? 'Vale partida'
+        : 'En juego · ' + game.pending.value + ' piedras';
+    }
+    if (myTurn) return cardChoice ? '' : 'Elige una carta';
+    return 'Juega ' + seatName(game.turn);
+  });
+
   function connectionError(status: number | undefined, message: string) {
     if (status !== 401 && status !== 404) return false;
     updating = false;
@@ -497,6 +629,7 @@
     sceneReset++;
     retry.cancel();
     cpu.stop();
+    clearPrize();
     cardMotion.cancel();
     cardSounds.stop();
     connected = false;
@@ -582,6 +715,7 @@
           }
           if (resyncPending && payload.type !== 'snapshot') return;
           if (payload.type === 'snapshot' && (resyncPending || !connected)) sceneReset++;
+          const joining = resyncPending || !connected;
           resyncPending = false;
           if (incoming.state && !['1', '2'].includes(incoming.state.version)) {
             updating = false;
@@ -621,6 +755,8 @@
             }
           }
           if (changedOccupancy) refreshPoses();
+          showCanto(joining ? null : snapshot, incoming);
+          stageOutcome(joining ? null : snapshot, incoming);
           snapshot = incoming;
           if (incoming.config.players !== 4) signalsOpen = false;
           void tick().then(() => {
@@ -629,8 +765,10 @@
               snapshot?.state?.revision === incoming.state?.revision &&
               snapshot?.seat === incoming.seat &&
               snapshot?.perspective === incoming.perspective
-            )
+            ) {
               animateCards?.();
+              if (!sceneReady && !cardMotion.moving) revealOutcome(incoming);
+            }
           });
           if (!declarationAvailable(declaration, incoming.state)) {
             declaration = '';
@@ -673,6 +811,7 @@
       poseReady = false;
       clearPoses();
       sceneReset++;
+      clearPrize();
       cardMotion.cancel();
       cardSounds.stop();
       cpu.stop();
@@ -729,6 +868,8 @@
       motionPreference.removeEventListener('change', stopMotion);
       clearInterval(timer);
       clearTimeout(copyTimer);
+      clearPrize();
+      clearCue();
     };
   });
   async function enter(seat?: number) {
@@ -774,6 +915,9 @@
         input: { id: crypto.randomUUID(), revision: game?.revision ?? 0, command },
       }),
     );
+    if (command.type === 'cut' && command.cut && game) {
+      submittedCut = { game: snapshot?.gameNumber ?? 1, hand: game.handNumber, point: command.cut };
+    }
     declaration = '';
   }
   function play(index: number) {
@@ -781,7 +925,7 @@
       send({ type: 'burn', card: index, declaration });
     } else if (stacking) {
       if (bottom === index) {
-        bottom = null;
+        bottom = top = null;
       } else if (bottom === null) {
         bottom = index;
       } else if (top === index) {
@@ -919,6 +1063,32 @@
   }
 </script>
 
+{#snippet promptLine()}
+  {#if prompt}
+    <div class={['action-prompt', { replying, playing: myTurn }]}>
+      {#if replying}<Coins size={16} aria-hidden="true" />
+      {:else if myTurn}<Hand size={16} aria-hidden="true" />
+      {:else}<Clock3 size={15} aria-hidden="true" />{/if}
+      <span>{prompt}</span>
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet actionMark(command: Command)}
+  {#if command.kind === 'truco'}<Swords size={17} aria-hidden="true" />
+  {:else if command.kind === 'accept'}<Check size={17} aria-hidden="true" />
+  {:else if command.kind === 'decline'}<X size={16} aria-hidden="true" />
+  {:else if command.kind === 'raise' || command.kind === 'falta'}<TrendingUp
+      size={17}
+      aria-hidden="true"
+    />
+  {:else if command.kind?.includes('flor') || command.kind === 'flowers_no'}<Flower2
+      size={16}
+      aria-hidden="true"
+    />
+  {:else}<Coins size={16} aria-hidden="true" />{/if}
+{/snippet}
+
 {#snippet roomCode()}
   <Button
     class="copy-room-code"
@@ -970,8 +1140,12 @@
   onpointerdown={dismissDetails}
   onvisibilitychange={() => {
     clearCardLabel();
+    if (document.hidden) clearPrize();
     cardMotion.cancel();
-    if (document.hidden) cardSounds.stop();
+    if (document.hidden) {
+      cardSounds.stop();
+      clearCue();
+    }
   }}
 />
 
@@ -1190,15 +1364,20 @@
           </div>
         {/if}
         <div
-          class="table-area"
-          class:four-player={snapshot.config.players === 4}
-          class:immersive={sceneReady}
+          class={[
+            'table-area',
+            { 'four-player': snapshot.config.players === 4, immersive: sceneReady },
+          ]}
         >
           {#if game}
             {#if tableMode === '3d' && !sceneFailed}
               <Table3D
                 {snapshot}
                 resetKey={sceneReset}
+                localCut={submittedCut?.game === (snapshot.gameNumber ?? 1) &&
+                submittedCut.hand === game.handNumber
+                  ? submittedCut.point
+                  : undefined}
                 visible={sceneReady}
                 quality={tableQuality}
                 canSelectCard={myTurn && !busy}
@@ -1211,6 +1390,7 @@
                 onfailure={sceneUnavailable}
                 ondealing={(value) => (sceneDealing = value)}
                 onlanded={(kind) => cardSounds.landed(kind)}
+                onoutcome={revealOutcome}
                 onpose={sendPose}
                 onselect={pickCard}
               />
@@ -1218,29 +1398,30 @@
             <div class="table-layer">
               <TableViewport immersive={sceneReady}>
                 <FeltTable
+                  cue={classicCue}
+                  {prize}
                   {snapshot}
                   {seconds}
                   {myTurn}
-                  cardsMoving={sceneReady ? sceneDealing : cardsMoving}
                   immersive={sceneReady}
                   oninvite={invite}
+                />
+              </TableViewport>
+              {#if (game.phase === 'hand_over' || game.phase === 'match_over') && !snapshot.cpuPaused && !snapshot.updating && !snapshot.paused && !awaiting && !(sceneReady ? sceneDealing : cardsMoving)}
+                <TableResult
+                  {snapshot}
+                  {game}
+                  {seconds}
+                  immersive={sceneReady}
+                  fresh={prize?.type === 'result'}
                   onrematch={() => send({ type: 'rematch' })}
                   onrecap={showRecap}
                   rematchDisabled={!connected || busy || updating}
                 />
-              </TableViewport>
+              {/if}
             </div>
           {:else}
-            <FeltTable
-              {snapshot}
-              {seconds}
-              {myTurn}
-              {cardsMoving}
-              oninvite={invite}
-              onrematch={() => send({ type: 'rematch' })}
-              onrecap={showRecap}
-              rematchDisabled={!connected || busy || updating}
-            />
+            <FeltTable {snapshot} {seconds} {myTurn} oninvite={invite} />
           {/if}
         </div>
 
@@ -1277,7 +1458,17 @@
 
         {#if game}
           <section
-            class={['hand-area', { undealt: game.phase === 'cutting', spectator }]}
+            class={[
+              'hand-area',
+              {
+                undealt: game.phase === 'cutting',
+                spectator,
+                replying,
+                'my-turn': myTurn,
+                choosing: cardChoice,
+                'round-done': game.phase === 'hand_over' || game.phase === 'match_over',
+              },
+            ]}
             bind:offsetHeight={handHeight}
             inert={game.phase === 'cutting'}
             aria-hidden={game.phase === 'cutting'}
@@ -1285,27 +1476,39 @@
           >
             <PrivoSummary {game} viewerSeat={snapshot.seat} />
             <div class="row spread hand-label">
+              {#if sceneReady && !game.preview}
+                {@render promptLine()}
+              {/if}
               <div class="hand-heading">
-                <span class="eyebrow">
-                  {spectator ? `Mano de ${seatName(snapshot.perspective)}` : 'Tus cartas'}
-                </span>
-                {#if game.holding}
-                  <p>
-                    {game.holding.envido} de envido{game.holding.receta
-                      ? ' · Receta'
-                      : game.holding.flor
-                        ? ` · Flor ${game.florValid ? 'válida' : 'quemada'}`
-                        : ''}
-                  </p>
-                {/if}
+                <div class="hand-value">
+                  <span class="eyebrow">
+                    {spectator ? `Mano de ${seatName(snapshot.perspective)}` : 'Tus cartas'}
+                  </span>
+                  {#if game.holding}
+                    <p>
+                      {game.holding.envido} de envido{game.holding.receta
+                        ? ' · Receta'
+                        : game.holding.flor
+                          ? ` · Flor ${game.florValid ? 'válida' : 'quemada'}`
+                          : ''}
+                    </p>
+                  {/if}
+                </div>
                 {#if burnMode}
                   <p role="status">Elige una carta para quemarla y pasar el turno.</p>
                 {:else if stacking && canStack}
-                  <p role="status">Primero elige abajo; después, arriba.</p>
+                  <p role="status">
+                    {bottom === null
+                      ? 'Primero elige abajo; después, arriba.'
+                      : top === null
+                        ? 'Ahora elige la de arriba.'
+                        : 'Confirma con Jugar las dos.'}
+                  </p>
                 {/if}
               </div>
               {#if game.preview}
-                <div class="preview">
+                <div class="preview" title={cardName(game.preview)}>
+                  <img src={cardURL(game.preview)} width="23" height="36" alt="" />
                   <span>Viste para tu compañero: {cardName(game.preview)}</span>
                 </div>
               {/if}
@@ -1319,12 +1522,25 @@
                       aria-controls="table-hand-cards"
                       onclick={() => (cardPicker = !cardPicker)}
                     >
+                      {#if !cardPicker && !sceneDealing && game.hand.some((c) => !c.used)}
+                        <span class="mini-hand" aria-hidden="true">
+                          {#each game.hand.filter((c) => !c.used) as held (held.index)}
+                            <img alt="" width="18" height="28" src={cardURL(held.card)} />
+                          {/each}
+                        </span>
+                      {:else}
+                        <Layers size={15} aria-hidden="true" />
+                      {/if}
                       {cardPicker ? 'Ocultar mano' : 'Ver mano'}
                     </Button>
                   {/if}
                   {#if showDeclaration}
                     <div class="declaration-control">
-                      <Button variant="outline" onclick={() => (declarationOpen = true)}>
+                      <Button
+                        class={declaration ? 'declared' : ''}
+                        variant="outline"
+                        onclick={() => (declarationOpen = true)}
+                      >
                         <Speech size={16} />{declaration
                           ? declarations.find((option) => option.value === declaration)?.label
                           : 'Decir…'}
@@ -1384,12 +1600,16 @@
                   </div>
                 </Dialog.Content>
               </Dialog.Root>
-              <div class="play-controls" class:choosing-cards={burnMode || (stacking && canStack)}>
+              <div class="play-controls">
+                {#if !sceneReady && !canStack && !canBurn}
+                  {@render promptLine()}
+                {/if}
                 {#if canStack || canBurn}
                   <div class="row stack-controls">
                     {#if canStack}
                       <Button
                         variant="outline"
+                        aria-pressed={stacking}
                         disabled={game.mandatoryStack}
                         onclick={() => {
                           stackMode = !stackMode;
@@ -1398,7 +1618,9 @@
                           top = null;
                         }}
                       >
-                        {stacking ? 'Jugando pegado' : 'Jugar pegado'}
+                        <Layers size={16} aria-hidden="true" />{stacking
+                          ? 'Jugando pegado'
+                          : 'Jugar pegado'}
                       </Button>
                     {/if}
                     {#if canBurn}
@@ -1417,7 +1639,7 @@
                           }
                         }}
                       >
-                        {game.mandatoryStack
+                        <Flame size={16} aria-hidden="true" />{game.mandatoryStack
                           ? 'Quemar las dos'
                           : burnMode
                             ? 'Cancelar quemado'
@@ -1443,16 +1665,26 @@
                 <div class="canto-actions">
                   {#each primaryActions as command (actionKey(command))}
                     <Button
+                      data-action={command.kind}
                       variant={command.kind === 'decline' ? 'outline' : 'default'}
                       disabled={cantoDisabled(command)}
                       onclick={() => send(command)}
                     >
-                      {commandLabel(command, game.pending?.kind)}
+                      {@render actionMark(command)}{commandLabel(command, game.pending?.kind)}
                     </Button>
                   {/each}
                   {#if moreActions.length}
-                    <Button variant="outline" onclick={() => (moreActionsOpen = true)}>
-                      <MoreHorizontal size={16} />{game.pending ? 'Subir / otros' : 'Más cantos'}
+                    <Button
+                      data-action="more"
+                      variant="outline"
+                      onclick={() => (moreActionsOpen = true)}
+                    >
+                      {#if game.pending}<TrendingUp
+                          size={16}
+                          aria-hidden="true"
+                        />{:else}<MoreHorizontal size={16} aria-hidden="true" />{/if}{game.pending
+                        ? 'Subir / otros'
+                        : 'Más cantos'}
                     </Button>
                   {/if}
                 </div>
@@ -1480,6 +1712,7 @@
 
                     {#each moreActions as command (actionKey(command))}
                       <Button
+                        data-action={command.kind}
                         variant={command.kind === 'decline' ? 'outline' : 'default'}
                         disabled={cantoDisabled(command)}
                         onclick={() => {
@@ -1487,7 +1720,7 @@
                           send(command);
                         }}
                       >
-                        {commandLabel(command, game.pending?.kind)}
+                        {@render actionMark(command)}{commandLabel(command, game.pending?.kind)}
                       </Button>
                     {/each}
                   </div>
@@ -1498,7 +1731,7 @@
             {/if}
           </section>
         {/if}
-        <span class="connection-status">
+        <span class={['connection-status', { online: connected }]}>
           {#if connected}<Wifi size={12} />{:else}<WifiOff size={12} />{/if}
           {connected ? 'En línea' : 'Reconectando…'}
         </span>
@@ -1766,7 +1999,7 @@
     color: #f1f2e8;
     box-shadow: 0 3px 12px #0005;
     font-size: 12px;
-    font-weight: 750;
+    font-weight: 600;
     white-space: nowrap;
     pointer-events: none;
   }
@@ -1931,38 +2164,16 @@
     flex-shrink: 0;
     margin: 0 auto;
     z-index: 6;
-    width: min(740px, 65%);
     text-align: center;
   }
   .hand-label {
-    justify-content: center;
     color: #b7c7af;
     font-size: 10px;
-    margin-bottom: 18px;
-  }
-  .hand-label .eyebrow {
-    color: #d2d5b9;
-    font-size: 8px;
-    letter-spacing: 0.16em;
-  }
-  .hand-label p {
-    margin-top: 5px;
-  }
-  .hand-tools {
-    display: contents;
-  }
-  .preview {
-    position: absolute;
-    right: 0;
-    max-width: 140px;
-    font-size: 9px;
   }
   .hand-cards {
     display: flex;
     justify-content: center;
     align-items: flex-end;
-    min-height: 174px;
-    padding-bottom: 12px;
   }
   .hand-cards :global(.hand-card) {
     padding: 0;
@@ -2031,16 +2242,6 @@
     color: #213b2b;
     font-size: 9px;
   }
-  .declaration-control {
-    position: absolute;
-    top: 40%;
-    left: 20px;
-  }
-  .declaration-control :global(button) {
-    font-size: 10px;
-    padding: 8px 12px;
-    background: #162e27b3;
-  }
   .declarations .row,
   .signal-options {
     display: flex;
@@ -2050,31 +2251,6 @@
   }
   .setting-label {
     font-size: 12px;
-  }
-  .stack-controls {
-    justify-content: center;
-    font-size: 10px;
-    margin-top: 8px;
-    gap: 8px;
-  }
-  .stack-controls :global(button) {
-    min-height: 44px;
-    height: 44px;
-    font-size: 10px;
-  }
-  .canto-actions {
-    display: flex;
-    justify-content: center;
-    gap: 7px;
-    flex-wrap: wrap;
-    margin-top: 12px;
-  }
-  .canto-actions :global(button) {
-    min-height: 44px;
-    height: 44px;
-    font-size: 11px;
-    padding: 8px 16px;
-    box-shadow: 0 4px 10px #071c1426;
   }
   .raise-field {
     display: flex;
@@ -2270,24 +2446,6 @@
     .table-area {
       min-height: 450px;
     }
-    .hand-cards :global(img) {
-      width: 100px;
-      height: auto;
-    }
-    .hand-cards {
-      min-height: 145px;
-    }
-    .hand-label {
-      margin-bottom: 10px;
-    }
-  }
-  @media (max-width: 950px) {
-    .declaration-control {
-      left: -10px;
-    }
-    .hand-area {
-      width: 70%;
-    }
   }
   @media (max-width: 1150px) {
     .game-surface {
@@ -2345,58 +2503,8 @@
     .match-details {
       margin: 0 12px 24px;
     }
-    .hand-area {
-      width: calc(100% - 24px);
-    }
-    .hand-label {
-      margin-bottom: 12px;
-      font-size: 9px;
-    }
-    .hand-label .eyebrow {
-      font-size: 7px;
-    }
-    .hand-cards {
-      min-height: 128px;
-      padding-bottom: 6px;
-    }
-    .hand-cards :global(img) {
-      width: 90px;
-      height: auto;
-    }
     .hand-cards :global(.hand-card + .hand-card) {
       margin-left: -20px;
-    }
-    .declaration-control {
-      left: 0;
-      top: 52px;
-    }
-    .declaration-control :global(button) {
-      width: 58px;
-      padding: 5px;
-      flex-direction: column;
-      gap: 3px;
-      height: auto;
-      font-size: 8px;
-    }
-    .canto-actions {
-      margin-top: 9px;
-      gap: 5px;
-    }
-    .canto-actions :global(button) {
-      font-size: 9px;
-      height: 44px;
-      min-height: 44px;
-      padding: 5px 9px;
-    }
-    .stack-controls {
-      gap: 5px;
-      flex-wrap: wrap;
-    }
-    .preview {
-      right: 0;
-      top: 48px;
-      width: 55px;
-      font-size: 8px;
     }
     .social-controls {
       right: 12px;
@@ -2506,30 +2614,23 @@
   }
   .active-match .canto-actions {
     grid-row: 2;
-    margin-top: 0;
-    gap: 4px;
-    flex-wrap: nowrap;
-  }
-  .active-match .canto-actions :global(button) {
-    white-space: normal;
-    line-height: 1.15;
-    flex: 0 1 auto;
-    min-width: 0;
-    max-width: 100%;
-    padding: 4px 8px;
-    font-size: 11px;
   }
   .active-match .stack-controls {
     grid-row: 1;
-    margin-top: 0;
-    flex-wrap: nowrap;
   }
-  .active-match .stack-controls :global(button) {
-    flex: 0 1 auto;
+  .active-match .canto-actions,
+  .active-match .stack-controls {
+    display: flex;
+    flex-wrap: nowrap;
+    justify-content: center;
+    gap: 6px;
     min-width: 0;
-    padding: 4px 8px;
+    max-width: 100%;
+  }
+  .active-match .play-controls :global(button) {
     white-space: normal;
-    line-height: 1.15;
+    flex: 0 1 auto;
+    max-width: 100%;
   }
   .active-match .social-controls {
     position: absolute;
@@ -2567,7 +2668,9 @@
        controls disappear. Each row retains a full touch target's height. */
     display: grid;
     grid-template-rows: 44px 44px;
-    gap: 4px;
+    gap: 5px;
+    align-content: center;
+    align-items: center;
     margin-top: 4px;
     min-width: 0;
   }
@@ -2710,7 +2813,7 @@
   .immersive-view .match-header :global(.room-details-toggle) {
     background: #20382cf5;
     font-size: 13px;
-    font-weight: 750;
+    font-weight: 600;
   }
 
   .immersive-view .match-header :global(.room-details-toggle[aria-expanded='true']) {
@@ -2738,7 +2841,7 @@
   .room-identity strong {
     margin-top: 2px;
     font-size: 14px;
-    font-weight: 800;
+    font-weight: 650;
     letter-spacing: 0.04em;
     font-variant-numeric: tabular-nums;
   }
@@ -2758,7 +2861,7 @@
 
   .immersive-view .hand-area {
     z-index: 4;
-    width: min(620px, calc(100% - 104px - 2 * max(var(--view-left), var(--view-right))));
+    width: min(664px, calc(100% - 104px - 2 * max(var(--view-left), var(--view-right))));
     container-type: inline-size;
   }
 
@@ -2766,6 +2869,8 @@
     display: grid;
     justify-content: stretch;
     justify-items: center;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: center;
     font-size: 12px;
     min-height: 0;
     margin-bottom: 0;
@@ -2775,11 +2880,6 @@
   .immersive-view .hand-heading {
     min-width: 0;
     overflow-wrap: anywhere;
-  }
-
-  .immersive-view .hand-label .eyebrow {
-    font-size: 10px;
-    letter-spacing: 0.08em;
   }
 
   .immersive-view .preview {
@@ -2833,10 +2933,6 @@
     white-space: normal;
   }
 
-  .immersive-view .declaration-control {
-    position: static;
-  }
-
   .immersive-view .play-controls {
     display: flex;
     flex-direction: column;
@@ -2845,7 +2941,7 @@
   }
 
   @container (min-width: 500px) {
-    .immersive-view .play-controls:not(.choosing-cards) {
+    .immersive-view .play-controls {
       flex-flow: row wrap;
       align-items: center;
       justify-content: center;
@@ -2860,11 +2956,6 @@
 
   .immersive-view .canto-actions:not(:has(button)) {
     display: none;
-  }
-
-  .immersive-view .stack-controls :global(button),
-  .immersive-view .canto-actions :global(button) {
-    min-width: 44px;
   }
 
   .immersive-view .hand-cards {
@@ -2938,7 +3029,7 @@
   .details-heading {
     margin: 2px 0 4px;
     font-size: 16px;
-    font-weight: 800;
+    font-weight: 650;
     color: #f4ebce;
   }
 
@@ -2965,7 +3056,7 @@
     margin: 2px 0 0;
     color: #e7d9a8;
     font-size: 12px;
-    font-weight: 800;
+    font-weight: 650;
   }
 
   .immersive-view .card-label-option {
@@ -3111,6 +3202,700 @@
 
     .immersive-view .spectator-bar label :global(svg) {
       flex: none;
+    }
+  }
+
+  /* One visual vocabulary for the legal actions in either view. */
+  .active-match {
+    --gold: #ffcf69;
+    --ivory: #fff6dc;
+    --jade: #81eac2;
+    --nav: #0d2723f7;
+    --line: #d4ead632;
+  }
+  .active-match:not(.immersive-view) {
+    background:
+      repeating-linear-gradient(95deg, transparent 0 2px, #07291912 2px 3px),
+      repeating-linear-gradient(2deg, transparent 0 2px, #9be0a709 2px 3px),
+      radial-gradient(ellipse 80% 72% at 50% 39%, #247758, #134637 62%, #092b24 100%);
+  }
+  .active-match:not(.immersive-view) .match-header {
+    border-bottom: 1px solid #fce0a42b;
+    background: #081f1dd9;
+  }
+  .active-match .room-code {
+    font:
+      650 12px 'Nunito Variable',
+      sans-serif;
+    letter-spacing: 0.05em;
+    color: #e4e6cf;
+  }
+  .active-match .brand-mark {
+    background: #ffcf69;
+    color: #12372f;
+  }
+  .active-match .hand-heading {
+    text-align: center;
+    min-width: 0;
+  }
+  .active-match .hand-label .eyebrow {
+    font-size: 12px;
+    color: #fffcf1;
+    line-height: 1.15;
+    letter-spacing: 0.01em;
+    font-weight: 675;
+    text-transform: none;
+  }
+  .active-match .hand-heading p {
+    color: var(--gold);
+    font-size: 12px;
+    line-height: 1.25;
+    font-weight: 650;
+  }
+  .active-match .hand-heading p[role='status'] {
+    font-size: 11px;
+    line-height: 1.12;
+    color: var(--ivory);
+  }
+  .active-match .hand-area {
+    --trim: var(--line);
+    border: 1px solid var(--trim);
+    border-radius: 16px;
+    background: var(--nav);
+    box-shadow: 0 6px 22px #0319144a;
+    transition: border-color 0.16s ease-out;
+  }
+  .active-match .hand-area.my-turn {
+    --trim: #7ce1b880;
+  }
+  .active-match .hand-area.replying {
+    --trim: #ffc56c;
+  }
+  .active-match .hand-area.choosing {
+    --trim: var(--gold);
+  }
+  .action-prompt {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-size: 13px;
+    line-height: 1.2;
+    color: #bfd2c6;
+    font-weight: 650;
+    min-width: 0;
+  }
+  .action-prompt span {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .action-prompt :global(svg) {
+    flex: none;
+  }
+  .action-prompt.replying {
+    color: var(--gold);
+  }
+  .action-prompt.playing {
+    color: var(--jade);
+  }
+  .active-match .play-controls .action-prompt {
+    grid-row: 1;
+  }
+  .active-match .play-controls:not(:has(button)) .action-prompt {
+    grid-row: 1/3;
+  }
+  .active-match .hand-label .action-prompt:not(.playing, .replying) {
+    color: #baccc2;
+  }
+  .active-match .hand-area.my-turn .hand-tools :global(.card-picker) {
+    border-color: #77d9b091;
+    color: #b2f6d8;
+    background: #153d34;
+  }
+  .active-match .stack-controls :global(button),
+  .active-match .canto-actions :global(button),
+  .active-match .hand-tools :global(button),
+  .more-cantos :global(button) {
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    font-size: 14px;
+    font-weight: 675;
+    letter-spacing: normal;
+    gap: 6px;
+    padding: 4px 14px;
+    border: 1px solid var(--line, #d4ead632);
+    line-height: 1.1;
+    border-radius: 10px;
+    text-wrap: balance;
+    color: #f0f3e8;
+    background: #1b3933;
+    box-shadow: inset 0 1px 0 #ffffff08;
+  }
+  .active-match .stack-controls :global(button),
+  .active-match .hand-tools :global(button) {
+    color: #d3e4da;
+    font-weight: 600;
+    padding-inline: 10px;
+    font-size: 13px;
+    background: #142f2b;
+  }
+  .active-match .stack-controls :global(button[aria-pressed='true']),
+  .active-match .hand-tools :global(button.declared),
+  .active-match .hand-tools :global(button[aria-expanded='true']) {
+    background: #443823;
+    color: var(--gold);
+    border-color: #ffc458aa;
+  }
+  .active-match .stack-controls :global(button:disabled[aria-pressed='true']) {
+    opacity: 1;
+  }
+  .active-match .stack-controls :global(.cn-button-variant-default) {
+    color: #102518;
+    background: #8ce9c2;
+  }
+  .active-match .canto-actions :global(button[data-action='truco']),
+  .more-cantos :global(button[data-action='truco']) {
+    background: linear-gradient(117deg, #ce4931, #b73023);
+    border-color: #ff995e;
+    color: #fffbee;
+    font-weight: 725;
+    font-size: 16px;
+    box-shadow:
+      inset 0 0 0 2px #af332761,
+      0 2px 10px #c333201d;
+  }
+  .active-match
+    .canto-actions
+    :global(button:is([data-action='envido'], [data-action='ley_envido'], [data-action='flor'])),
+  .more-cantos :global(button:is([data-action='raise'], [data-action='falta'])) {
+    background: #ffd371;
+    color: #30230c;
+    border-color: #ffe197;
+  }
+  .active-match .canto-actions :global(button[data-action='accept']) {
+    background: #87eac0;
+    color: #092e24;
+    border-color: #c0ffdf;
+    font-size: 15px;
+  }
+  .active-match .canto-actions :global(button[data-action='decline']) {
+    background: #3b2927;
+    color: #ffd6c6;
+    border-color: #c47a60;
+  }
+  .active-match .canto-actions :global(button[data-action='more']) {
+    font-size: 13px;
+    color: #e6eee6;
+  }
+  .active-match .play-controls :global(button:hover:enabled),
+  .active-match .hand-tools :global(button:hover:enabled),
+  .more-cantos :global(button:hover:enabled) {
+    filter: brightness(1.13);
+    border-color: #fff1c2;
+  }
+  .active-match .play-controls :global(button:active:enabled),
+  .active-match .hand-tools :global(button:active:enabled) {
+    box-shadow: inset 0 0 0 3px #080e1b39;
+  }
+  .active-match .play-controls :global(button:focus-visible),
+  .active-match .hand-tools :global(button:focus-visible) {
+    outline: 3px solid var(--ivory);
+    outline-offset: 2px;
+  }
+  .active-match .card-face {
+    box-shadow: 0 4px 5px #030e0c59;
+  }
+  .active-match .hand-cards :global(.hand-card + .hand-card) {
+    margin-left: -16px;
+  }
+  .active-match .hand-cards :global(.hand-card.used) {
+    opacity: 0.24;
+  }
+  .active-match .hand-cards :global(.hand-card.selected-bottom .card-face),
+  .active-match .hand-cards :global(.hand-card.selected-top .card-face) {
+    outline-color: var(--gold);
+    transform: translateY(-9px);
+  }
+  .active-match .hand-cards :global(.hand-card.selected-top .card-face) {
+    outline-color: var(--jade);
+  }
+  .active-match .card-selection {
+    background: var(--gold);
+    padding: 4px 0;
+    font-weight: 700;
+  }
+  .active-match .hand-cards :global(.hand-card.selected-top .card-selection) {
+    background: var(--jade);
+  }
+  .more-cantos {
+    flex-direction: column;
+    gap: 8px;
+  }
+  .more-cantos :global(button) {
+    justify-content: flex-start;
+    height: auto;
+    min-height: 48px;
+    text-align: left;
+    font-size: 15px;
+    gap: 10px;
+  }
+  .active-match .social-controls {
+    gap: 0;
+    background: var(--nav);
+    border-radius: 13px;
+    box-shadow:
+      0 0 0 1px var(--line),
+      0 4px 10px #02161340;
+    overflow: hidden;
+  }
+  .active-match .social-controls :global(button) {
+    color: #f4efda;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .active-match .social-controls :global(button + button) {
+    border-top: 1px solid var(--line);
+  }
+  .active-match .social-controls :global(button:hover),
+  .active-match .social-controls :global(button[aria-expanded='true']) {
+    background: #2a4942;
+    color: var(--gold);
+  }
+  .active-match .social-controls :global(button:focus-visible) {
+    outline: 2px solid var(--gold);
+    outline-offset: -3px;
+  }
+  .active-match .connection-status {
+    font-weight: 600;
+    color: #adcfbe;
+    gap: 4px;
+  }
+  .active-match .connection-status :global(svg) {
+    color: var(--jade);
+  }
+  .active-match .cutting-panel {
+    background: var(--nav);
+    border-color: #efcb8280;
+  }
+  .active-match .cutting-panel :global(button) {
+    background: var(--gold);
+    color: #15261c;
+    font-weight: 700;
+  }
+  .active-match .cut-countdown {
+    color: var(--gold);
+    font-weight: 700;
+  }
+  .active-match:not(.immersive-view) .hand-area {
+    padding: 6px 10px 10px;
+  }
+  .active-match:not(.immersive-view) .hand-area.choosing .hand-heading {
+    display: flex;
+    flex-flow: column;
+    justify-content: center;
+  }
+  .active-match:not(.immersive-view) .hand-area.choosing .hand-heading .eyebrow {
+    display: none;
+  }
+  .active-match:not(.immersive-view) .hand-label {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.48fr) minmax(0, 1fr);
+    gap: 4px;
+    align-items: center;
+    height: 44px;
+    margin: 0;
+  }
+  .active-match:not(.immersive-view) .hand-heading {
+    grid-area: 1/2;
+    overflow-wrap: anywhere;
+  }
+  .active-match:not(.immersive-view)
+    .hand-area.choosing
+    .hand-label:not(:has(.preview))
+    .hand-heading {
+    grid-column: 1/3;
+  }
+  .preview img {
+    display: none;
+  }
+  @media (max-width: 650px), (max-height: 500px) {
+    .active-match:not(.immersive-view) .preview img {
+      display: block;
+      margin-inline: auto;
+      border-radius: 3px;
+    }
+    .active-match:not(.immersive-view) .preview span {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  }
+  .active-match:not(.immersive-view) .hand-tools {
+    display: flex;
+    grid-area: 1/3;
+    justify-content: end;
+    min-width: 0;
+  }
+  .active-match:not(.immersive-view) .declaration-control {
+    display: flex;
+    justify-content: end;
+    max-width: 100%;
+    min-width: 0;
+  }
+  .active-match:not(.immersive-view) .preview {
+    position: static;
+    grid-area: 1/1;
+    max-width: none;
+    width: auto;
+    line-height: 1.2;
+    font-size: 10px;
+    color: #d1e9dd;
+  }
+  .active-match:not(.immersive-view) .hand-cards {
+    padding: 9px 0 13px;
+  }
+  @media (min-width: 940px) and (min-height: 501px) {
+    .active-match:not(.immersive-view) .hand-area {
+      display: grid;
+      width: min(1100px, calc(100% - 118px));
+      max-width: none;
+      padding: 6px 12px;
+      grid-template-columns: 1fr clamp(254px, 22vw, 348px) 1fr;
+      grid-template-rows: auto clamp(155px, 20dvh, 190px);
+      align-items: center;
+      gap: 0 8px;
+    }
+    .active-match:not(.immersive-view) .hand-area :global(.privo-summary) {
+      grid-area: 1/1/2/-1;
+      width: 100%;
+    }
+    .active-match:not(.immersive-view) .hand-label {
+      grid-area: 2/1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      height: auto;
+      gap: 5px;
+    }
+    .active-match:not(.immersive-view) .hand-label .eyebrow {
+      font-size: 14px;
+    }
+    .active-match:not(.immersive-view) .hand-heading p {
+      font-size: 15px;
+    }
+    .active-match:not(.immersive-view) .hand-cards {
+      height: 100%;
+      grid-area: 2/2;
+      padding: 12px 0 17px;
+    }
+    .active-match:not(.immersive-view) .play-controls {
+      grid-area: 2/3;
+      margin: 0;
+    }
+    .active-match:not(.immersive-view) .preview {
+      font-size: 12px;
+    }
+    .active-match:not(.immersive-view) .hand-area.spectator .hand-label {
+      grid-column: 1;
+    }
+    .active-match:not(.immersive-view) .canto-actions :global(button) {
+      padding: 5px 10px;
+    }
+    .active-match:not(.immersive-view) .hand-tools :global(button) {
+      min-width: 110px;
+    }
+  }
+  @media (max-width: 1150px) {
+    .active-match:not(.immersive-view) .play-controls :global(button) {
+      padding-inline: 7px;
+      font-size: 12px;
+      gap: 4px;
+    }
+  }
+  @media (max-width: 680px), (max-height: 500px) {
+    .active-match:not(.immersive-view) .hand-area {
+      padding-inline: 6px;
+    }
+    .active-match:not(.immersive-view) .play-controls :global(button),
+    .active-match:not(.immersive-view) .hand-tools :global(button) {
+      padding: 3px 5px;
+      gap: 3px;
+      font-size: 12px;
+    }
+    .active-match:not(.immersive-view) .hand-tools :global(button) {
+      width: auto;
+      max-width: 100%;
+      flex-direction: row;
+      white-space: normal;
+    }
+    .active-match:not(.immersive-view) .hand-heading p {
+      font-size: 11px;
+    }
+    .active-match:not(.immersive-view) .hand-heading p[role='status'] {
+      font-size: 10px;
+    }
+    .active-match:not(.immersive-view) .hand-tools :global(button svg),
+    .active-match:not(.immersive-view) .play-controls :global(button svg) {
+      display: none;
+    }
+    .active-match:not(.immersive-view) .play-controls :global(button) {
+      flex: 1 1 auto;
+    }
+    .active-match:not(.immersive-view) .hand-cards {
+      padding-block: 9px 14px;
+    }
+    .active-match:not(.immersive-view) .canto-actions :global(button[data-action='truco']) {
+      font-size: 14px;
+    }
+    .active-match:not(.immersive-view)
+      .hand-area
+      .canto-actions
+      :global(button[data-action='more']) {
+      font-size: 11px;
+    }
+  }
+  @media (max-width: 479px) {
+    .active-match:not(.immersive-view) .hand-area {
+      width: calc(100% - 100px);
+    }
+    .active-match .match-header .row {
+      flex-wrap: nowrap;
+      gap: 0;
+    }
+    .active-match .match-header .room-code {
+      white-space: nowrap;
+      font-size: 11px;
+    }
+    .active-match .match-header {
+      padding-inline: 8px;
+    }
+    .active-match:not(.immersive-view) .hand-cards {
+      height: clamp(80px, 15dvh, 120px);
+    }
+    .active-match:not(.immersive-view) .hand-cards :global(.hand-card + .hand-card) {
+      margin-left: -12px;
+    }
+    .active-match:not(.immersive-view) .hand-tools :global(button) {
+      font-size: 11px;
+    }
+  }
+  @media (max-width: 385px) {
+    .active-match:not(.immersive-view) .brand {
+      font-size: 0;
+      gap: 0;
+    }
+    .active-match:not(.immersive-view) .play-controls :global(button) {
+      font-size: 11px;
+      padding: 3px;
+    }
+    .active-match:not(.immersive-view) .hand-heading p {
+      font-size: 10px;
+    }
+  }
+  @media (max-height: 500px) and (min-width: 520px) {
+    .active-match:not(.immersive-view) .hand-area {
+      width: calc(100% - 52px);
+      justify-self: start;
+      margin-inline: 0;
+    }
+    .active-match:not(.immersive-view) .hand-cards {
+      height: clamp(65px, 22dvh, 99px);
+    }
+    .active-match:not(.immersive-view) .hand-label {
+      height: 42px;
+    }
+    .active-match:not(.immersive-view) .play-controls {
+      margin: 0;
+    }
+  }
+
+  .active-match:not(.immersive-view) .game-surface:has(:global(.result-stage.match))::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    pointer-events: none;
+    background: radial-gradient(ellipse at 50% 40%, #173a2d55, #031713cc);
+  }
+  .active-match:not(.immersive-view) .game-surface:has(:global(.result-stage.match)) .hand-area {
+    z-index: 3;
+  }
+  @media (max-width: 519px) and (max-height: 650px) {
+    .active-match .game-surface:has(:global(.result-stage.match)) .hand-area .play-controls {
+      display: none;
+    }
+  }
+  @media (max-width: 730px) {
+    .immersive-view .hand-area.round-done ~ .connection-status.online {
+      top: calc(var(--view-top) + 103px);
+      bottom: auto;
+    }
+  }
+  .immersive-view .hand-area.round-done {
+    display: none;
+  }
+  .immersive-view .hand-area .hand-tools :global(button) {
+    padding-inline: 7px;
+    gap: 4px;
+    font-size: 12px;
+  }
+  .immersive-view .hand-area .play-controls :global(button) {
+    padding-inline: 13px;
+  }
+  .immersive-view .hand-label .action-prompt {
+    grid-area: 1/1;
+    justify-self: start;
+    padding-left: 6px;
+    max-width: 30%;
+  }
+  .mini-hand {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .mini-hand img {
+    width: 18px;
+    height: 28px;
+    border-radius: 2px;
+    box-shadow: 0 0 0 1px #10211b;
+    transform: rotate(-7deg);
+  }
+  .mini-hand img + img {
+    margin-left: -7px;
+    transform: rotate(5deg);
+  }
+  .mini-hand img:nth-child(3) {
+    transform: rotate(12deg);
+  }
+  @container (min-width:500px) {
+    .immersive-view .hand-tools {
+      max-width: 37%;
+    }
+    .immersive-view .hand-area .hand-label .hand-tools :global(button) {
+      padding-inline: 6px;
+      white-space: normal;
+    }
+    .immersive-view .hand-area .play-controls {
+      row-gap: 4px;
+    }
+    .immersive-view .hand-area.choosing .play-controls :global(button) {
+      padding-inline: 7px;
+      font-size: 12px;
+    }
+    .immersive-view .hand-area.choosing .play-controls :global(button svg) {
+      display: none;
+    }
+    .immersive-view .hand-area.choosing .hand-heading {
+      width: 36%;
+    }
+    .immersive-view .hand-area.choosing .hand-heading p[role='status'] {
+      font-size: 10px;
+      line-height: 1.05;
+      text-wrap: balance;
+    }
+  }
+  @container (min-width:500px) and (max-width:620px) {
+    .immersive-view .stack-controls :global(button svg) {
+      display: none;
+    }
+    .immersive-view .hand-area .play-controls :global(button) {
+      padding-inline: 9px;
+      font-size: 13px;
+    }
+    .mini-hand img {
+      width: 14px;
+      height: 22px;
+    }
+  }
+  @container (max-width:499px) {
+    .immersive-view .hand-area .hand-label {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 1fr);
+      grid-template-rows: auto;
+      gap: 2px 4px;
+    }
+    .immersive-view .hand-area .action-prompt {
+      display: none;
+    }
+    .immersive-view .hand-area .hand-tools {
+      display: contents;
+    }
+    .immersive-view .hand-area .hand-heading {
+      display: contents;
+    }
+    .immersive-view .hand-area .hand-value {
+      grid-area: 1/2;
+    }
+    .immersive-view .hand-area .hand-heading p,
+    .immersive-view .hand-area .hand-label .eyebrow {
+      font-size: 11px;
+    }
+    .immersive-view .hand-area .hand-heading p[role='status'] {
+      font-size: 10px;
+      grid-column: 1/-1;
+    }
+    .immersive-view .hand-area .preview {
+      grid-column: 1/-1;
+    }
+    .immersive-view .hand-area .hand-tools :global(.card-picker) {
+      grid-area: 1/1;
+    }
+    .immersive-view .hand-area .declaration-control {
+      grid-area: 1/3;
+      width: 100%;
+      min-width: 0;
+    }
+    .immersive-view .hand-area .hand-tools :global(button) {
+      width: 100%;
+      flex-direction: column;
+      padding: 1px;
+      gap: 2px;
+      font-size: 10px;
+      line-height: 1.08;
+    }
+    .immersive-view .mini-hand img {
+      width: 14px;
+      height: 21px;
+    }
+    .immersive-view .hand-area .play-controls :global(button) {
+      font-size: 12px;
+      flex: 1 1 0;
+      padding: 4px 5px;
+      gap: 3px;
+      line-height: 1.1;
+    }
+    .immersive-view .hand-area .canto-actions,
+    .immersive-view .hand-area .stack-controls {
+      gap: 4px;
+      width: 100%;
+    }
+    .immersive-view .hand-area .play-controls :global(button svg) {
+      display: none;
+    }
+    .immersive-view .hand-area .canto-actions :global(button) {
+      flex: 1 1 auto;
+    }
+    .immersive-view .hand-area .play-controls :global(button[data-action='more']) {
+      font-size: 11px;
+    }
+    .immersive-view .hand-area .canto-actions :global(button[data-action='truco']) {
+      font-size: 14px;
+    }
+  }
+  @container (max-width:244px) {
+    .immersive-view .hand-area .play-controls :global(button) {
+      font-size: 11px;
+      padding: 3px 2px;
+    }
+    .immersive-view .hand-area .hand-heading p {
+      font-size: 10px;
     }
   }
 </style>

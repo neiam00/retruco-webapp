@@ -1,45 +1,37 @@
 <script lang="ts">
   import { Share2 } from '@lucide/svelte';
-  import { resolve } from '$app/paths';
   import { Button } from '#lib/components/ui/button/index.js';
+  import CantoFlash from './CantoFlash.svelte';
+  import TrickPrize from './TrickPrize.svelte';
+  import type { TableCue, TableOutcome } from '#lib/table3d/presentation.js';
   import Card from '#lib/components/Card.svelte';
   import PlayerSeat from '#lib/components/PlayerSeat.svelte';
-  import { cantoName } from '#lib/command-labels.js';
+  import { cantoName, commandLabel } from '#lib/command-labels.js';
   import { eventLabel, qualifiedEnvidoOpening } from '#lib/game-events.js';
-  import { teamLabel, victoryLabel } from '#lib/team-labels.js';
+  import { teamLabel } from '#lib/team-labels.js';
   import type { Snapshot } from '#lib/protocol.js';
 
   let {
     snapshot,
     seconds,
     myTurn,
-    cardsMoving = false,
+    cue,
+    prize,
     immersive = false,
     oninvite,
-    onrematch,
-    onrecap,
-    rematchDisabled = false,
   }: {
     snapshot: Snapshot;
     seconds: number;
     myTurn: boolean;
-    cardsMoving?: boolean;
+    cue?: TableCue;
+    prize?: TableOutcome;
     immersive?: boolean;
     oninvite: () => void;
-    onrematch?: () => void;
-    onrecap?: (event?: MouseEvent) => void;
-    rematchDisabled?: boolean;
   } = $props();
 
   let game = $derived(snapshot.state);
   let paused = $derived(snapshot.cpuPaused || snapshot.updating || snapshot.paused);
-  let readyPlayers = $derived(
-    snapshot.seats.filter(
-      (seat, index) => seat.id && !seat.cpu && snapshot.rematchVotes?.includes(index),
-    ).length,
-  );
-  let humanPlayers = $derived(snapshot.seats.filter((seat) => seat.id && !seat.cpu).length);
-  let voted = $derived(snapshot.rematchVotes?.includes(snapshot.seat) ?? false);
+  let trick = $derived(prize?.type === 'trick' && !cue ? prize : undefined);
   let missingPlayers = $derived(
     snapshot.config.players - snapshot.seats.filter((seat) => seat.id).length,
   );
@@ -49,7 +41,11 @@
 
   let leyOpening = $derived(qualifiedEnvidoOpening(snapshot));
   let pendingLabel = $derived(
-    game?.pending ? (leyOpening?.label ?? cantoName(game.pending.kind)) : '',
+    game?.pending?.kind === 'truco'
+      ? commandLabel({ type: 'call', kind: 'truco', amount: game.pending.value })
+      : game?.pending
+        ? (leyOpening?.label ?? cantoName(game.pending.kind))
+        : '',
   );
 
   function seatName(seat: number) {
@@ -82,30 +78,61 @@
 <section
   class={[
     'felt-table',
-    { 'four-player': snapshot.config.players === 4, active: !!game, immersive },
+    {
+      'four-player': snapshot.config.players === 4,
+      active: !!game,
+      immersive,
+      announcing: (!!cue || !!trick) && !immersive,
+    },
   ]}
   aria-label="Mesa de truco"
 >
+  {#if trick}
+    <TrickPrize outcome={trick} name={seatName(trick.seat)} viewer={snapshot.seat} {immersive} />
+  {/if}
   {#if latestEvent?.automatic && latestEvent.type === 'respond'}
     <div class="team-response" role="status">
       {teamLabel(latestEvent.seat % 2, snapshot.seat)}: {eventLabel(latestEvent)}
     </div>
   {/if}
-  {#if !immersive}<div class="table-outline" aria-hidden="true"></div>{/if}
+  {#if !immersive}
+    {#if cue}<CantoFlash {cue} />{/if}
+    <div class="table-outline" aria-hidden="true">
+      {#if game}
+        {#each ['nw', 'ne', 'sw', 'se'] as corner (corner)}
+          <svg class={corner} viewBox="0 0 102 64" fill="none" stroke="currentColor">
+            <path d="M1 63V19Q1 1 19 1H101M7 45V20Q7 7 20 7H73M15 36V24Q15 15 24 15H46" />
+            <path
+              fill="currentColor"
+              stroke="none"
+              d="M28 22l3 5 7 2-7 2-3 6-3-6-6-2 6-2zM81 7l4-2 6 2-6 2z"
+            />
+          </svg>
+        {/each}
+      {/if}
+    </div>
+  {/if}
   <div class="scoreboard" aria-label="Marcador">
-    <div>
-      <span>
-        {teamLabel(0, snapshot.seat)}{#if game?.privando?.[0]}<small>Privando</small>{/if}
-      </span>
-      <strong>{game?.scores[0] ?? 0}</strong>
-    </div>
-    <span class="score-target">A {snapshot.config.target}</span>
-    <div>
-      <span>
-        {teamLabel(1, snapshot.seat)}{#if game?.privando?.[1]}<small>Privando</small>{/if}
-      </span>
-      <strong>{game?.scores[1] ?? 0}</strong>
-    </div>
+    {#each [0, 1] as team (team)}
+      {@const score = game?.scores[team] ?? 0}
+      {#if team === 1}<span class="score-target">A {snapshot.config.target}</span>{/if}
+      <div
+        class={{
+          ours: team === (snapshot.seat < 0 ? 0 : snapshot.seat % 2),
+          paid: prize?.type === 'result' && team === prize.winner,
+        }}
+      >
+        <span>
+          {teamLabel(team, snapshot.seat)}{#if game?.privando?.[team]}<small>Privando</small>{/if}
+        </span>
+        {#key score}<strong>{score}</strong>{/key}
+        <i
+          class="progress"
+          aria-hidden="true"
+          style:--portion={Math.min(1, score / snapshot.config.target)}
+        ></i>
+      </div>
+    {/each}
   </div>
 
   {#if !immersive}
@@ -139,7 +166,19 @@
         <path d="M 306 92 A 154 154 0 0 0 64 82 M 64 82 l 2 -25 M 64 82 l 26 -1" />
         <path d="M 54 268 A 154 154 0 0 0 296 278 M 296 278 l -2 25 M 296 278 l -26 1" />
       </svg>
-      <div class="table-watermark" aria-hidden="true">r.</div>
+      <div class="table-watermark" aria-hidden="true">
+        <svg viewBox="0 0 120 120" fill="currentColor">
+          <circle cx="60" cy="60" r="55" fill="none" stroke="currentColor" stroke-width="1.5" />
+          <circle cx="60" cy="60" r="51" fill="none" stroke="currentColor" stroke-dasharray="1 5" />
+          <path
+            fill-rule="evenodd"
+            d="M26 91Q34 71 39 55C44 38 48 21 66 21Q78 21 86 33C75 32 68 36 67 43Q66 54 80 55C78 75 57 79 44 76L35 92L42 78ZM55 52Q40 59 37 78Q52 73 64 58L46 71L66 51ZM60 29a4 4 0 1 0 .01 8a4 4 0 1 0-.01-8"
+          />
+          <path
+            d="M71 45Q76 31 89 36Q98 39 96 53Q93 45 86 45Q77 53 71 45M25 97L95 68L92 73L25 99Z"
+          />
+        </svg>
+      </div>
       {#if game}
         {#each game.seats as seat, index (index)}
           <div
@@ -149,7 +188,13 @@
             {#each seat.plays as play, round (round)}
               {#if play.present}
                 <div
-                  class={['played-card', { burned: play.burned }]}
+                  class={[
+                    'played-card',
+                    {
+                      burned: play.burned,
+                      'took-trick': trick?.round === round && trick.seat === index,
+                    },
+                  ]}
                   data-play-seat={index}
                   data-play-round={round}
                   style:--tilt={round * 7 - 7 + 'deg'}
@@ -177,22 +222,19 @@
     {/if}
   {/if}
 
-  {#if game?.phase !== 'cutting' || paused}
+  {#if !game || game.phase === 'playing' || paused}
     <div
       class={[
         'table-status',
         {
           expanded: !game || (game.phase !== 'playing' && !paused),
+          live: !paused && game?.phase === 'playing',
+          yours: myTurn || (snapshot.seat >= 0 && respondingTeam === snapshot.seat % 2),
+          challenge: !!game?.pending,
           paused: paused,
-          results: !paused && (game?.phase === 'hand_over' || game?.phase === 'match_over'),
-          'waiting-for-cards':
-            !paused && cardsMoving && (game?.phase === 'hand_over' || game?.phase === 'match_over'),
         },
       ]}
     >
-      {#if game && !paused && game.phase === 'hand_over'}
-        <span class="phase-countdown" aria-label={seconds + ' segundos restantes'}>{seconds}s</span>
-      {/if}
       {#if !game}
         <span class="status-eyebrow">La mesa está puesta</span>
         <h1>
@@ -207,57 +249,16 @@
           <strong>Partida en pausa</strong>
         </div>
         <p>{snapshot.updating ? 'Actualización en curso.' : 'Esperando a los jugadores.'}</p>
-      {:else if game.phase === 'match_over'}
-        <span class="status-eyebrow">La partida tiene ganador</span>
-        <h1>{victoryLabel(game.winner, snapshot.seat)}</h1>
-        <p>{game.scores[0]} — {game.scores[1]}</p>
-        {#if game.envidoResults?.length}
-          <div class="envido-results" aria-label="Valores de envido">
-            {#each game.envidoResults as result (result.seat)}
-              <span>
-                {seatName(result.seat)}: {result.eligible ? result.value : 'Flor inválida'}
-              </span>
-            {/each}
-          </div>
-        {/if}
-        {#if snapshot.seat >= 0 && onrematch}
-          <Button disabled={rematchDisabled || voted} onclick={onrematch}>
-            {voted ? 'Ya estás listo' : 'Revancha'}
-          </Button>
-          <p class="text-sm" role="status">
-            {readyPlayers} de {humanPlayers} jugadores listos · Mismos equipos y reglas
-          </p>
-        {/if}
-        <Button href={resolve('/')} variant="outline">Volver a las mesas</Button>
-        {#if game.lastHand && onrecap}
-          <Button variant="ghost" onclick={onrecap}>Ver resumen de la mano</Button>
-        {/if}
-      {:else if game.phase === 'hand_over'}
-        <span class="status-eyebrow">Se cierra la mano</span>
-        <h2>La próxima ya viene.</h2>
-        {#if game.envidoResults?.length}
-          <div class="envido-results" aria-label="Valores de envido">
-            {#each game.envidoResults as result (result.seat)}
-              <span>
-                {seatName(result.seat)}: {result.eligible ? result.value : 'Flor inválida'}
-              </span>
-            {/each}
-          </div>
-        {/if}
-        {#each game.payouts as payout, i (i)}
-          <p>{teamLabel(payout.team, snapshot.seat)}: +{payout.points} de {payout.kind}</p>
-        {/each}
-        {#if game.lastHand && onrecap}
-          <Button variant="outline" onclick={onrecap}>Ver resumen de la mano</Button>
-        {/if}
       {:else}
         <div class="turn-message">
           <span class="turn-dot"></span>
           {#if game.pending}
             <strong title={pendingLabel}>{pendingLabel}</strong>
-            <span class="wager-value">
-              {game.pending.value === 100 ? 'Vale partida' : game.pending.value + ' piedras'}
-            </span>
+            {#if game.pending.value !== 100 || game.pending.kind !== 'truco'}
+              <span class="wager-value">
+                {game.pending.value === 100 ? 'Vale partida' : game.pending.value + ' piedras'}
+              </span>
+            {/if}
           {:else}
             <strong title={myTurn ? 'Tu turno' : 'Juega ' + seatName(game.turn)}>
               {myTurn ? 'Tu turno' : 'Juega ' + seatName(game.turn)}
@@ -265,6 +266,7 @@
           {/if}
           <span
             class={['timer', { urgent: seconds <= 10 }]}
+            style:--clock={Math.min(100, Math.max(0, (seconds / 30) * 100)) + '%'}
             aria-label={seconds + ' segundos restantes'}
           >
             {seconds}s
@@ -283,7 +285,11 @@
           <p>
             {game.round + 1}.ª vuelta{game.mandatoryStack
               ? ' · Todos juegan pegado'
-              : ' · Antihorario'}
+              : game.trucoValue > 1
+                ? game.trucoValue === 100
+                  ? ' · Vale partida'
+                  : ' · ' + game.trucoValue + ' piedras'
+                : ''}
           </p>
         {/if}
       {/if}
@@ -602,8 +608,7 @@
     border-radius: 20px;
     box-shadow: 0 15px 70px #071a1640;
   }
-  .expanded h1,
-  .expanded h2 {
+  .expanded h1 {
     font-size: 28px;
     margin-top: 12px;
     line-height: 1.2;
@@ -612,8 +617,7 @@
     font-size: 12px;
     margin: 12px 0;
   }
-  .expanded :global(button),
-  .expanded :global(a) {
+  .expanded :global(button) {
     margin-top: 12px;
   }
   .status-eyebrow {
@@ -621,21 +625,6 @@
     letter-spacing: 0.13em;
     color: #c5ccac;
     text-transform: uppercase;
-  }
-  .phase-countdown {
-    display: block;
-    margin-bottom: 12px;
-    color: #d8cb93;
-    font-size: 12px;
-    font-variant-numeric: tabular-nums;
-  }
-  .envido-results {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-    margin-top: 16px;
-    font-size: 11px;
-    color: #e1dec0;
   }
   @media (max-height: 800px) and (min-width: 651px) {
     .felt-table {
@@ -728,23 +717,9 @@
       top: 35%;
       padding: 20px;
     }
-    .expanded h1,
-    .expanded h2 {
+    .expanded h1 {
       font-size: 25px;
     }
-  }
-
-  /* Results can grow with scores and payouts without covering the hand below. */
-  .table-status.results {
-    position: relative;
-    grid-row: 4 / 6;
-    top: auto;
-    left: auto;
-    transform: none;
-    margin: 16px 0;
-  }
-  .waiting-for-cards {
-    visibility: hidden;
   }
 
   /* A bounded tabletop keeps the four corner spaces and all player positions
@@ -869,6 +844,21 @@
     left: var(--view-left);
     transform: none;
     text-align: left;
+    max-width: 190px;
+    background: #10231af2;
+    border: 1px solid #a5b5a62b;
+    border-radius: 9px;
+  }
+  .active.immersive .turn-message {
+    padding-block: 5px 0;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+  }
+  .active.immersive .table-status:not(.expanded) p {
+    color: #c1d6c5;
+    margin: 0;
+    padding: 0 10px 5px;
   }
   .active.immersive .team-response {
     top: calc(var(--view-top) + 96px);
@@ -886,6 +876,9 @@
     }
   }
   @container (max-width: 900px) {
+    .announcing .seat-top {
+      opacity: 0;
+    }
     .felt-table.active {
       height: 420px;
     }
@@ -1022,6 +1015,431 @@
     .active .dealer-bottom,
     .active .dealer-left {
       bottom: 4px;
+    }
+  }
+
+  /* The fine gold lines stay inside the felt, behind the played cards. */
+  .active:not(.immersive) .table-outline {
+    inset: 4px clamp(5px, 1.2vw, 22px) 6px;
+    color: #f4ce813e;
+    border: 1px solid #daca8c32;
+    border-radius: 28px;
+    background: radial-gradient(ellipse at 50% 56%, #51bd912e 0%, #1764510e 58%, #001b150d);
+    box-shadow:
+      inset 0 0 0 5px #08241e40,
+      inset 0 0 0 6px #ffe9a21c,
+      inset 0 0 68px #011f1754;
+    pointer-events: none;
+  }
+  .active .table-outline svg {
+    position: absolute;
+    left: 10px;
+    top: 10px;
+    width: clamp(56px, 8vw, 108px);
+  }
+  .active .table-outline .ne,
+  .active .table-outline .se {
+    left: auto;
+    right: 10px;
+    scale: -1 1;
+  }
+  .active .table-outline .sw,
+  .active .table-outline .se {
+    top: auto;
+    bottom: 10px;
+  }
+  .active .table-outline .sw {
+    scale: 1 -1;
+  }
+  .active .table-outline .se {
+    scale: -1 -1;
+  }
+  .table-watermark {
+    color: #ffe79a;
+    opacity: 0.17;
+  }
+  .table-watermark svg {
+    width: min(105px, 30%);
+  }
+  .direction-ring {
+    stroke: #e3da96;
+    opacity: 0.18;
+  }
+  .played-card span,
+  .vira span {
+    color: #d7e3cf;
+    font-weight: 650;
+    font-size: 10px;
+  }
+  .vira span {
+    color: #ffe29b;
+    margin-top: 4px;
+  }
+  .played-card :global(img) {
+    box-shadow:
+      0 4px 7px #071b166b,
+      0 1px 0 #e0d5b7;
+  }
+  .active .scoreboard {
+    --score-width: 238px;
+    width: var(--score-width);
+    height: 52px;
+    background: #0b221ff2;
+    border-color: #f9e3ab44;
+    border-radius: 12px;
+    padding: 4px 14px 6px;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    gap: 12px;
+    box-shadow: 0 3px 8px #04191430;
+  }
+  .active .scoreboard > div {
+    --side: #ffb778;
+    position: relative;
+    align-self: stretch;
+    justify-content: space-between;
+    gap: 5px;
+    min-width: 0;
+    padding-bottom: 2px;
+  }
+  .active .scoreboard > .ours {
+    --side: #78e0b7;
+  }
+  .active .scoreboard span {
+    color: #f2f4e8;
+    font-weight: 600;
+    text-transform: none;
+    font-size: 12px;
+    letter-spacing: 0;
+  }
+  .active .scoreboard > .score-target {
+    font-size: 10px;
+    color: #ddceac;
+    padding: 0;
+    border: 0;
+    white-space: nowrap;
+  }
+  .active .scoreboard strong {
+    font-variant-numeric: tabular-nums;
+    font-weight: 725;
+    line-height: 1;
+    color: var(--side);
+    font-size: 23px;
+  }
+  .progress {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 3px;
+    bottom: 0;
+    background: #ebf6d923;
+    border-radius: 3px;
+    overflow: hidden;
+  }
+  .progress::after {
+    content: '';
+    display: block;
+    height: 100%;
+    background: var(--side);
+    transform-origin: left;
+    transform: scaleX(var(--portion));
+    transition: transform 360ms ease-out;
+  }
+  .active .table-status.live {
+    --mark: #f5d484;
+    display: grid;
+    padding: 6px 9px;
+    gap: 1px;
+    text-align: left;
+    width: max-content;
+    min-width: 155px;
+    max-width: 184px;
+    border-radius: 12px;
+    background: #0a231ff0;
+    border: 1px solid #e9e5bc3d;
+    color: #fffbec;
+    box-shadow: 0 3px 8px #081b1729;
+  }
+  .active .table-status.live.yours {
+    --mark: #91f2c2;
+    border-color: #78d3a493;
+  }
+  .active .table-status.live.challenge {
+    --mark: #ffca72;
+    border-color: #f8bd6c9c;
+    background: #302419f7;
+  }
+  .active .live .turn-message {
+    max-width: none;
+    background: none;
+    box-shadow: none;
+    border: 0;
+    padding: 0 39px 0 0;
+    gap: 5px;
+    line-height: 1.18;
+  }
+  .active .live .turn-message strong {
+    font-size: 14px;
+    font-weight: 725;
+    color: var(--mark);
+  }
+  .active .live .turn-dot {
+    background: var(--mark);
+    height: 6px;
+    width: 6px;
+    flex: none;
+  }
+  .active .live .wager-value {
+    font-size: 11px;
+    color: #fff4dc;
+    font-weight: 650;
+  }
+  .active .live .timer {
+    font-size: 11px;
+    color: #fffcf4;
+    font-weight: 675;
+    border: 0;
+    padding: 0;
+    position: absolute;
+    right: 7px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: grid;
+    place-items: center;
+    width: 33px;
+    height: 33px;
+    border-radius: 50%;
+    font-variant-numeric: tabular-nums;
+    background:
+      radial-gradient(circle closest-side, #0d201c 84%, transparent 88%),
+      conic-gradient(var(--mark) var(--clock), #fff3 0);
+  }
+  .active .live .timer.urgent {
+    --mark: #ff7953;
+    color: #ffad84;
+  }
+  .active .table-status.live p {
+    margin: 0;
+    padding: 0 34px 0 11px;
+    color: #d4e1d4;
+    font-size: 11px;
+    font-weight: 650;
+    line-height: 1.25;
+  }
+  .active.immersive .table-status.live {
+    width: 238px;
+    max-width: calc(100% - 176px);
+    min-width: 0;
+    top: calc(var(--view-top) + 55px);
+    padding: 7px 10px;
+  }
+  .active.immersive .live .turn-message strong {
+    font-size: 15px;
+  }
+  .active.immersive .live .wager-value {
+    font-size: 12px;
+  }
+  .active.immersive .scoreboard {
+    height: 50px;
+    gap: 12px;
+    padding: 3px 12px 6px;
+    border-radius: 12px;
+    border-color: #e0dbac40;
+  }
+  .active.immersive .scoreboard strong {
+    font-size: 22px;
+  }
+  .active.immersive .scoreboard span {
+    font-size: 12px;
+  }
+  .active.immersive .scoreboard .score-target {
+    font-size: 10px;
+    padding: 0;
+  }
+  .active.immersive .scoreboard > div {
+    gap: 5px;
+  }
+  .active.immersive .scoreboard .ours {
+    color: #84debe;
+  }
+  .active.immersive .table-status.live {
+    border-radius: 12px;
+  }
+  .active .table-status.expanded {
+    border-color: #f6da9366;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .active .scoreboard > .paid strong {
+      animation: score 510ms 120ms ease-out;
+    }
+    @keyframes score {
+      0% {
+        transform: scale(0.92);
+      }
+      40% {
+        transform: scale(1.24);
+        color: #fff8cd;
+      }
+      100% {
+        transform: none;
+      }
+    }
+    .live.yours .turn-dot {
+      animation: ring 900ms ease-out 2;
+    }
+    @keyframes ring {
+      from {
+        box-shadow: 0 0 0 0 var(--mark);
+      }
+      to {
+        box-shadow: 0 0 0 7px transparent;
+      }
+    }
+  }
+  @container (min-width: 901px) {
+    .active:not(.immersive) .seat-left {
+      left: clamp(30px, 10%, calc(50% - 316px));
+    }
+    .active:not(.immersive) .seat-right {
+      right: clamp(30px, 10%, calc(50% - 316px));
+    }
+    .active:not(.immersive) .scoreboard {
+      left: clamp(36px, 4.6vw, 86px);
+      top: 28px;
+    }
+    .active:not(.immersive) .seat-bottom {
+      left: clamp(36px, 4.6vw, 86px);
+      bottom: 32px;
+    }
+    .active:not(.immersive) .turn-message {
+      padding-right: 38px;
+    }
+  }
+  @container (max-width: 900px) {
+    .active .scoreboard {
+      --score-width: 206px;
+      gap: 8px;
+      padding: 2px 10px 5px;
+      height: 42px;
+    }
+    .active .scoreboard strong {
+      font-size: 20px;
+    }
+    .active .scoreboard span {
+      font-size: 10.5px;
+    }
+    .active:not(.immersive) .scoreboard {
+      top: 5px;
+      left: 50%;
+      transform: translateX(-50%);
+    }
+    .active:not(.immersive) .table-outline {
+      inset: 1px;
+      border-radius: 20px;
+    }
+    .active:not(.immersive) .table-status.live {
+      width: 172px;
+      top: 104px;
+      padding: 4px 7px;
+    }
+    .active:not(.immersive) .live .turn-message strong {
+      font-size: 13px;
+    }
+    .active:not(.immersive) .table-status.live p {
+      font-size: 10px;
+    }
+    .active:not(.immersive) .live .timer {
+      width: 30px;
+      height: 30px;
+    }
+    .active.immersive .table-status.live {
+      top: calc(var(--view-top) + 48px);
+      width: 206px;
+    }
+    .active.immersive .scoreboard {
+      height: 44px;
+      gap: 8px;
+      padding: 3px 9px 5px;
+    }
+    .active.immersive .scoreboard strong {
+      font-size: 20px;
+    }
+    .active.immersive .scoreboard span {
+      font-size: 10px;
+    }
+    .active:not(.immersive) .seat-top :global(.seat-tag) {
+      right: auto;
+      left: calc(100% + 6px);
+      top: 8px;
+    }
+    .active:not(.immersive) .seat-top :global(.speech-bubble) {
+      right: calc(100% + 6px);
+      left: auto;
+      top: 0;
+      max-width: 120px;
+    }
+    .played-card span {
+      margin-top: 2px;
+    }
+  }
+  @container (max-width: 560px) {
+    .active.immersive .table-status.live {
+      padding: 5px 7px;
+      max-width: calc(100% - 153px);
+    }
+    .active.immersive .live .turn-message strong {
+      font-size: 13px;
+    }
+    .active.immersive .live .wager-value {
+      font-size: 10px;
+    }
+    .active.immersive .table-status.live p {
+      font-size: 10px;
+    }
+    .active.immersive .scoreboard {
+      --score-width: 200px;
+    }
+    .active.immersive .table-status.live {
+      width: 200px;
+    }
+  }
+  @container (max-width: 350px) {
+    .active.immersive .scoreboard {
+      max-width: calc(100% - 118px);
+      padding-inline: 6px;
+      gap: 4px;
+    }
+    .active.immersive .scoreboard span {
+      font-size: 9px;
+    }
+    .active.immersive .scoreboard > div {
+      gap: 3px;
+    }
+    .active.immersive .scoreboard strong {
+      font-size: 16px;
+    }
+  }
+
+  .active .took-trick :global(img) {
+    outline: 3px solid #ffd056;
+    outline-offset: 2px;
+    box-shadow: 0 0 24px #ffc133bb;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .took-trick::after {
+      content: '';
+      pointer-events: none;
+      position: absolute;
+      inset: -5px -5px 10px;
+      border: 3px solid #ffdd73;
+      border-radius: 8px;
+      animation: ripple 720ms ease-out both;
+    }
+    @keyframes ripple {
+      to {
+        opacity: 0;
+        transform: scale(1.55);
+      }
     }
   }
 </style>

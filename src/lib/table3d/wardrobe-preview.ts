@@ -15,7 +15,7 @@ import { lightTableRoom } from './lighting.js';
 export class WardrobePreview {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.PerspectiveCamera(39, 1, 0.05, 12);
+  private readonly camera = new THREE.PerspectiveCamera(39, 1, 0.05, 24);
   private readonly observer: ResizeObserver;
   private readonly controller = new AbortController();
   private room?: THREE.Group;

@@ -11,7 +11,7 @@ const manifestPath = join(root, 'src/lib/card-assets.json');
 const suits = ['coins', 'cups', 'swords', 'clubs'];
 const ranks = [1, 2, 3, 4, 5, 6, 7, 10, 11, 12];
 
-async function checkPintas(image, stem) {
+async function checkPintas(image, stem, table = false) {
   const suit = stem.split('_')[1];
   const expected = suits.indexOf(suit);
   // At the smallest normal hand size, sample each printed rule separately.
@@ -19,12 +19,13 @@ async function checkPintas(image, stem) {
   const width = 40;
   const height = 60;
   const pixels = await sharp(image)
-    .resize(width, height)
+    .resize(width, height, { fit: 'fill' })
     .removeAlpha()
     .greyscale()
     .raw()
     .toBuffer();
-  for (const y of [9.6, 123.4]) {
+  const top = table ? 5.55 : 7.95;
+  for (const y of [top, 133 - top]) {
     const row = Math.floor((y * height) / 133);
     let segments = 0;
     let previousInk = false;
@@ -41,7 +42,7 @@ async function checkPintas(image, stem) {
   }
 }
 
-async function checkCornerRank(image, stem) {
+async function checkCornerRank(image, stem, table = false) {
   // The physical print is drawn at roughly this size in the reference pack.
   // Sample each digit independently, in both opposed corners. Sampling
   // a compact figure box keeps pips and the suit rules out of this check.
@@ -54,17 +55,25 @@ async function checkCornerRank(image, stem) {
     .raw()
     .toBuffer();
   const rank = Number(stem.split('_')[2]);
-  const figures =
-    rank >= 10
+  const figures = table
+    ? rank >= 10
       ? [
-          [11, 14],
-          [15, 19],
+          [8, 12],
+          [14, 19],
         ]
-      : [[11, 16]];
+      : [[8, 14]]
+    : rank >= 10
+      ? [
+          [10, 14],
+          [16, 20],
+        ]
+      : [[10, 15]];
+  const top = table ? 8 : 10;
+  const bottom = table ? 21 : 20;
   for (const [left, right] of figures) {
     let inkRows = 0;
     let inkPixels = 0;
-    for (let y = 11; y <= 18; y++) {
+    for (let y = top; y <= bottom; y++) {
       const previous = inkPixels;
       for (let x = left; x <= right; x++) {
         const upper = pixels[y * width + x];
@@ -73,7 +82,7 @@ async function checkCornerRank(image, stem) {
       }
       if (inkPixels > previous) inkRows++;
     }
-    if (inkRows < 5 || inkPixels < 7) {
+    if (inkRows < (table ? 12 : 9) || inkPixels < (table ? 28 : 15)) {
       throw new Error(`${stem} needs a legible rank in both corners at ${width}px wide.`);
     }
   }
@@ -84,6 +93,7 @@ if (files.length !== 41) throw new Error('Expected 40 card faces and one back in
 
 await mkdir(outputDirectory, { recursive: true });
 const manifest = {};
+const tableFaces = new Map();
 let originalBytes = 0;
 let generatedBytes = 0;
 for (const file of files) {
@@ -115,6 +125,24 @@ for (const file of files) {
     await checkPintas(image, stem);
     await checkCornerRank(image, stem);
   }
+
+  // Rasterise the original artwork again with the table's taller index
+  // and wider border. Opponents' cards can be only a few dozen pixels high.
+  const master = input.toString();
+  const face = stem !== 'card_back';
+  const print = face ? master.replace('href="#classic"', 'href="#table"') : master;
+  if (face && (print === master || !master.includes('id="table"'))) {
+    throw new Error(`${stem} is missing its table impression. Run artwork/cards/draw.py first.`);
+  }
+  const tile = await sharp(Buffer.from(print), { density: 360 })
+    .resize(248, 376, { fit: 'fill' })
+    .png()
+    .toBuffer();
+  if (face) {
+    await checkPintas(tile, stem, true);
+    await checkCornerRank(tile, stem, true);
+  }
+  tableFaces.set(stem, tile);
   const hash = createHash('sha256').update(image).digest('hex').slice(0, 12);
   const filename = `${stem}-${hash}.webp`;
   await writeFile(join(outputDirectory, filename), image);
@@ -140,20 +168,15 @@ const tileOrder = suits.flatMap((suit) =>
   ranks.map((rank) => `card_${suit}_${String(rank).padStart(2, '0')}`),
 );
 tileOrder.push('card_back');
-const tiles = await Promise.all(
-  tileOrder.map(async (key, index) => ({
-    input: await sharp(join(outputDirectory, manifest[key]))
-      .resize(248, 376, { fit: 'fill' })
-      .png()
-      .toBuffer(),
-    left: (index % 8) * 256 + 4,
-    top: Math.floor(index / 8) * 384 + 4,
-  })),
-);
+const tiles = tileOrder.map((key, index) => ({
+  input: tableFaces.get(key),
+  left: (index % 8) * 256 + 4,
+  top: Math.floor(index / 8) * 384 + 4,
+}));
 const tableDirectory = join(root, 'static/table3d');
 await mkdir(tableDirectory, { recursive: true });
 await sharp({ create: { width: 2048, height: 2304, channels: 4, background: '#fff' } })
   .composite(tiles)
-  // Sharp chroma subsampling preserves the thin coloured ink in the small tiles.
-  .webp({ quality: 88, smartSubsample: true, effort: 6, alphaQuality: 100 })
+  // Preserve fine blue blades and black indices without subsampling the colour.
+  .webp({ nearLossless: true, quality: 76, effort: 6 })
   .toFile(join(tableDirectory, 'cards.webp'));

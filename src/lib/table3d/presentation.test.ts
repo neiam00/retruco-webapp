@@ -1,3 +1,4 @@
+import { tableSnapshot } from '../../../tests/fixtures/table.js';
 import { expect, it } from 'vitest';
 import type { Card, GameView, Snapshot } from '#lib/protocol.js';
 import { dealOrder, dealtFace, peekFace, visualChanges } from './presentation.js';
@@ -84,6 +85,11 @@ it('stages the two partner passes before the regular deal and reveals each card 
   const cutter = { ...after, seat: 3, perspective: 3 };
   const dealer = { ...after, seat: 0, perspective: 0 };
   const recipient = { ...after, seat: 1, perspective: 1 };
+  expect(visualChanges({ ...before, seat: 3, perspective: 3 }, cutter, 11)[0]).toMatchObject({
+    type: 'deal',
+    cut: 11,
+  });
+  expect(visualChanges(before, after, 11)[0]).toMatchObject({ type: 'deal', cut: undefined });
   expect(peekFace(cutter, first)).toEqual(preview);
   expect(peekFace(dealer, first)).toBeUndefined();
   expect(peekFace(dealer, second)).toEqual(preview);
@@ -97,5 +103,98 @@ it('stages the two partner passes before the regular deal and reveals each card 
     { seat: 0, index: 1 },
     { seat: 1, index: 2 },
     { seat: 0, index: 2 },
+  ]);
+});
+
+it('reacts to new Truco calls and raises without treating replies or envido as challenges', () => {
+  const before = tableSnapshot(4, 2, false);
+  const next = structuredClone(before);
+  next.events!.push(
+    { id: 5, hand: 1, event: { type: 'call', kind: 'truco', seat: 1, amount: 3 } },
+    { id: 6, hand: 1, event: { type: 'call', kind: 'envido', seat: 2, amount: 2 } },
+    {
+      id: 7,
+      hand: 1,
+      event: { type: 'respond', kind: 'raise', canto: 'truco', seat: 2, amount: 6 },
+    },
+    { id: 8, hand: 1, event: { type: 'respond', kind: 'accept', canto: 'truco', seat: 3 } },
+  );
+  expect(
+    visualChanges(before, next).filter((action) => action.type === 'canto' && action.truco),
+  ).toEqual([
+    expect.objectContaining({ seat: 1, label: 'Truco' }),
+    expect.objectContaining({ seat: 2, label: 'Quiero y retruco' }),
+  ]);
+  expect(visualChanges(next, structuredClone(next))).toEqual([]);
+});
+
+it('lets the last play and result finish before returning the cards once to the next dealer', () => {
+  const before = tableSnapshot(4, 3, false);
+  const result = structuredClone(before);
+  const game = result.state!;
+  game.seats[2].plays.push({
+    card: { suit: 'cups', number: 3 },
+    present: true,
+    burned: false,
+    concealed: false,
+  });
+  game.seats[2].remaining--;
+  game.phase = 'hand_over';
+  game.handWinner = 0;
+  expect(visualChanges(before, result)).toMatchObject([
+    { type: 'play', seat: 2 },
+    { type: 'result', winner: 0 },
+    { type: 'collect', dealer: 0 },
+  ]);
+  const update = structuredClone(result);
+  update.state!.revision++;
+  update.state!.scores[0]++;
+  expect(visualChanges(result, update)).toEqual([]);
+  const cut = structuredClone(update);
+  Object.assign(cut.state!, { handNumber: 2, phase: 'cutting', dealer: 0, vira: undefined });
+  expect(visualChanges(update, cut)).toEqual([{ type: 'shuffle', seat: 0 }]);
+});
+
+it('credits an open vuelta to the new leader, even when a different seat played last', () => {
+  const after = tableSnapshot(4, 1, false);
+  const before = structuredClone(after);
+  before.state!.round = 0;
+  before.state!.turn = 3;
+  before.state!.seats[3].plays = [];
+  const actions = visualChanges(before, after);
+  expect(actions).toMatchObject([
+    { type: 'play', seat: 3 },
+    { type: 'trick', seat: 0, winner: 0, round: 0, card: { number: 1, suit: 'spades' } },
+  ]);
+  expect(visualChanges(after, structuredClone(after))).toEqual([]);
+  after.state!.mandatoryStack = true;
+  expect(visualChanges(before, after).map((a) => a.type)).toEqual(['play']);
+});
+
+it('does not credit the next third-vuelta player with a hidden pegado or leak the bottom card', () => {
+  const before = tableSnapshot(2, 0, false);
+  const after = structuredClone(before);
+  after.state!.round = 2;
+  after.state!.turn = 1;
+  const card = { suit: 'cups' as const, number: 7 };
+  const revealed = { card, present: true, concealed: false, burned: false };
+  after.state!.seats[0].plays.push({ present: true, burned: false, concealed: true }, revealed);
+  after.state!.seats[1].plays.push(revealed);
+  expect(visualChanges(before, after).map((a) => a.type)).toEqual(['play', 'play']);
+});
+
+it('gives one final result to the match winner when envido beats the hand winner', () => {
+  const before = tableSnapshot(2, 0, false);
+  const after = structuredClone(before);
+  Object.assign(after.state!, {
+    phase: 'match_over',
+    winner: 1,
+    handWinner: 0,
+    scores: [15, 24],
+    payouts: [{ kind: 'envido', team: 1, points: 2 }],
+  });
+  expect(visualChanges(before, after)).toEqual([
+    { type: 'result', winner: 1 },
+    { type: 'collect', dealer: 1 },
   ]);
 });

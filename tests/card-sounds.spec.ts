@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import type { Snapshot } from '../src/lib/protocol.js';
 import { classicTableState } from './fixtures/classic-table.js';
 
 test.use({ storageState: classicTableState });
@@ -123,7 +124,15 @@ test('card effects play through Web Audio and mute independently of voice', asyn
       }
     }
     await expect(observer.locator('.played-card')).toHaveCount(2);
-    await expect.poll(() => observer.evaluate(() => window.cardAudio.starts)).toBe(7);
+    // The second play also completes the first vuelta. Only its winner
+    // hears scoring stones; an emparde leads to a mandatory stack.
+    const after: Snapshot = await (
+      await contexts[0].request.get(api + '/api/matches/' + code)
+    ).json();
+    const tookTrick = after.state!.turn === after.seat && !after.state!.mandatoryStack;
+    await expect
+      .poll(() => observer.evaluate(() => window.cardAudio.starts))
+      .toBe(tookTrick ? 8 : 7);
     await observer.getByRole('button', { name: 'Silenciar cartas', exact: true }).click();
     await observer.reload();
     await expect(

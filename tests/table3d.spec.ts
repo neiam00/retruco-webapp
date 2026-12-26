@@ -290,8 +290,12 @@ test('a new canto focuses its caller and manual look interrupts while reply rema
   await page.mouse.down();
   await page.mouse.move(bounds.width / 2 + 230, bounds.height / 2, { steps: 7 });
   await page.mouse.up();
-  await expect.poll(() => poses.at(-1)?.yaw ?? 0).toBeLessThan(-10);
+  // Head poses are rate-limited. The most recent sample at mouseup may
+  // still be from the middle of the drag.
+  const released = poses.length;
+  await expect.poll(() => poses.length).toBeGreaterThan(released);
   const manualView = poses.at(-1)!;
+  expect(manualView.yaw).toBeLessThan(-10);
   const reply = page.getByRole('button', { name: 'Quiero', exact: true });
   await expectTappable(reply);
   await reply.click();
@@ -912,4 +916,111 @@ test('reconnect displays the latest board without replaying past 3D cues', async
     page.getByRole('status').filter({ hasText: /CPU 3 (Truco|Guiño izquierdo)/ }),
   ).toHaveCount(0);
   expect(poses.slice(beforeReconnect).every(({ yaw }) => yaw === 0)).toBe(true);
+});
+
+test('a short hand clears the felt during the result pause and leaves the next cut playable', async ({
+  page,
+}) => {
+  await page.clock.install();
+  await page.addInitScript(() => localStorage.setItem('retruco.table.mode', '3d'));
+  const table = tableSnapshot(2, 0, false);
+  const commands: Command[] = [];
+  const update = await showTable(page, table, (cmd) => commands.push(cmd));
+  await expectViewport(page);
+  const labels = ['1 de espadas', '2 de espadas', '3 de espadas', '12 de copas'];
+  const faces = () => visibleCardBounds(page, labels);
+  await expect.poll(async () => Object.keys(await faces()).length).toBeGreaterThan(0);
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 250)));
+  const result = structuredClone(table);
+  result.sequence++;
+  result.state!.revision++;
+  result.state!.phase = 'hand_over';
+  result.state!.handWinner = 1;
+  update(result);
+  const banner = page.getByRole('heading', { name: 'La próxima ya viene.' });
+  await expect(banner).toBeVisible();
+  await page.clock.runFor(800);
+  const heading = (await banner.boundingBox())!;
+  expect(heading.y + heading.height).toBeLessThan(page.viewportSize()!.height / 2);
+  expect(Object.keys(await faces()).length).toBeGreaterThan(0);
+  await page.clock.runFor(3900);
+  expect(await faces()).toEqual({});
+
+  // A late score update should not put the gathered cards back on the felt.
+  const scored = structuredClone(result);
+  scored.sequence++;
+  scored.state!.revision++;
+  scored.state!.scores[1] = 6;
+  update(scored);
+  await expect(page.getByLabel('Marcador', { exact: true })).toContainText('6');
+  await page.clock.runFor(250);
+  expect(await faces()).toEqual({});
+  const next = structuredClone(scored);
+  next.sequence++;
+  Object.assign(next.state!, {
+    phase: 'cutting',
+    dealer: 1,
+    mano: 0,
+    turn: 0,
+    hand: [],
+    handNumber: 2,
+    handWinner: -1,
+    vira: undefined,
+  });
+  next.state!.revision++;
+  next.state!.seats.forEach((s) => {
+    s.plays = [];
+    s.remaining = 0;
+  });
+  update(next);
+  await page.clock.resume();
+  await page.getByRole('button', { name: 'Partir el mazo', exact: true }).click();
+  await expect.poll(() => commands).toEqual([{ type: 'cut', cut: 20 }]);
+  await expectViewport(page);
+});
+
+test('a playable turn brings both held cards above the controls and respects manual centering', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('retruco.table.mode', '3d'));
+  const table = tableSnapshot(4, 0, false);
+  table.state!.turn = 1;
+  table.state!.hand[1].card = { suit: 'coins', number: 7 };
+  table.state!.hand[2].card = { suit: 'clubs', number: 12 };
+  const sent: Command[] = [];
+  const update = await showTable(page, table, (c) => sent.push(c));
+  await expectViewport(page);
+  const active = structuredClone(table);
+  active.state!.revision++;
+  active.state!.turn = 0;
+  active.state!.legal = [
+    { type: 'play', card: 1 },
+    { type: 'play', card: 2 },
+    { type: 'burn', card: 1 },
+    { type: 'stack', card: 1, top: 2 },
+    { type: 'call', kind: 'truco', amount: 3 },
+  ];
+  update(active);
+  const labels = ['7 de oros', '12 de bastos'];
+  const exposed = async () => {
+    const hits = await visibleCardBounds(page, labels);
+    return labels.every((label) => hits[label] && hits[label].bottom - hits[label].top >= 44);
+  };
+  await expect(page.getByRole('button', { name: 'Jugar pegado' })).toBeVisible();
+  await expect.poll(exposed).toBe(true);
+  await page.getByRole('button', { name: 'Centrar vista' }).click();
+  const refresh = structuredClone(active);
+  refresh.state!.revision++;
+  refresh.state!.scores[0]++;
+  update(refresh);
+  await expect(page.getByLabel('Marcador', { exact: true })).toContainText('4');
+  await expect.poll(exposed).toBe(false);
+  await page.getByRole('button', { name: 'Mirar las cartas' }).click();
+  await expect.poll(exposed).toBe(true);
+  const left = (await visibleCardBounds(page, labels))[labels[0]];
+  const point = [(left.left + left.right) / 2, (left.top + left.bottom) / 2] as const;
+  if (test.info().project.use.hasTouch) await page.touchscreen.tap(...point);
+  else await page.mouse.click(...point);
+  await expect.poll(() => sent).toEqual([{ type: 'play', card: 1, declaration: '' }]);
 });

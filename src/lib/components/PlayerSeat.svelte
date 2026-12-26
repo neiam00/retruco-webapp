@@ -52,9 +52,9 @@
     min-width: 158px;
     padding: 11px 14px;
     border: 1px solid #aac2b839;
-    border-radius: 16px;
+    border-radius: 13px;
     color: #f3f2e9;
-    background: #172725e8;
+    background: #0b2622ed;
     box-shadow:
       0 8px 24px #071b1630,
       inset 0 0 0 4px #ffffff03;
@@ -72,14 +72,16 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 12px;
+    font-size: 14px;
+    line-height: 1.2;
+    font-weight: 675;
   }
   .identity > span {
     display: flex;
     align-items: center;
     gap: 5px;
-    margin-top: 6px;
-    color: #a6b8ae;
+    margin-top: 4px;
+    color: #c3d8ce;
     font-size: 10px;
   }
   i {
@@ -96,11 +98,22 @@
     padding: 5px 8px;
     border-radius: 5px;
     color: #27352c;
-    background: #e7d797;
-    font-size: 8px;
-    font-weight: 800;
+    background: #ffda8c;
+    font-size: 9px;
+    font-weight: 700;
     letter-spacing: 0.08em;
     transform: rotate(6deg);
+  }
+  .active {
+    border-color: #7fe3b6;
+  }
+  .active .seat-tag {
+    background: #80e6b9;
+  }
+  .answering .seat-tag {
+    color: #fff7db;
+    background: #a73424;
+    border: 1px solid #ffb55b;
   }
   .speech-bubble {
     position: absolute;
@@ -110,11 +123,11 @@
     padding: 7px 10px;
     border-radius: 10px 10px 10px 2px;
     color: #20372b;
-    background: #e9e2bd;
+    background: #ffda8c;
     box-shadow: 0 4px 12px #061b1533;
-    font-size: 10px;
-    line-height: 1.3;
-    font-weight: 600;
+    font-size: 13px;
+    line-height: 1.2;
+    font-weight: 700;
   }
   @media (max-width: 650px) {
     .player-seat {

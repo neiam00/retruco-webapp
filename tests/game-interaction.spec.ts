@@ -938,3 +938,80 @@ test('landscape cutting and spectator controls fit without page scrolling', asyn
   expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(320);
   await page.screenshot({ path: testInfo.outputPath('spectator-landscape.png') });
 });
+
+test('a fresh canto identifies its caller once and leaves the raised wager and reply controls visible', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const table = tableSnapshot(4, 0, false);
+  const sent: Command[] = [];
+  const update = await showTable(page, table, (c) => sent.push(c));
+  const call = page.getByRole('status').filter({ hasText: 'CPU 1 Quiero y retruco' });
+  await expect(page.getByLabel('Marcador', { exact: true })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'No quiero' })).toHaveCount(0);
+
+  const raised = structuredClone(table);
+  raised.state!.revision++;
+  raised.sequence++;
+  raised.state!.pending = { kind: 'truco', caller: 1, value: 6, previous: 3, terminal: false };
+  raised.state!.legal = [
+    { type: 'respond', kind: 'accept' },
+    { type: 'respond', kind: 'decline' },
+    { type: 'respond', kind: 'raise', amount: 9 },
+  ];
+  raised.events!.push({
+    id: 5,
+    hand: 1,
+    event: { type: 'respond', seat: 1, canto: 'truco', kind: 'raise', amount: 6 },
+  });
+  update(raised);
+  await expect(call).toBeVisible();
+  const badge = (await call.boundingBox())!;
+  const scoreBox = (await page.getByLabel('Marcador', { exact: true }).boundingBox())!;
+  const wager = (await page.getByText('Retruco', { exact: true }).first().boundingBox())!;
+  expect(scoreBox.y + scoreBox.height).toBeLessThan(badge.y);
+  expect(badge.y + badge.height).toBeLessThan(wager.y);
+  const yes = page.getByRole('button', { name: 'Quiero', exact: true });
+  await yes.click({ trial: true });
+  await expect(call).toHaveCount(0);
+
+  const score = structuredClone(raised);
+  score.state!.revision++;
+  score.sequence++;
+  score.state!.scores[0] = 7;
+  update(score);
+  await expect(page.getByLabel('Marcador', { exact: true })).toContainText('7');
+  await expect(call).toHaveCount(0);
+  await expect(page.getByLabel('Mesa de truco', { exact: true })).toContainText(
+    /Retruco\s*6 piedras/,
+  );
+  await yes.click();
+  await expect.poll(() => sent).toEqual([{ type: 'respond', kind: 'accept' }]);
+});
+
+test('card selection instructions leave the declaration control inside the hand on a small phone', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  const table = tableSnapshot(4, 0, false);
+  table.state!.holding = { envido: 32, flor: 0, receta: false };
+  table.state!.legal = [
+    { type: 'stack', card: 1, top: 2 },
+    { type: 'burn', card: 1 },
+  ];
+  await showTable(page, table);
+  const hand = page.getByRole('region', { name: 'Tu mano', exact: true });
+  const say = hand.getByRole('button', { name: 'Decir…', exact: true });
+  for (const mode of ['Jugar pegado', 'Quemar carta']) {
+    await hand.getByRole('button', { name: mode, exact: true }).click();
+    const help = (await hand.getByRole('status').boundingBox())!;
+    const control = (await say.boundingBox())!;
+    const panel = (await hand.boundingBox())!;
+    expect(help.x + help.width).toBeLessThanOrEqual(control.x);
+    expect(control.x + control.width).toBeLessThanOrEqual(panel.x + panel.width);
+    await say.click();
+    await expect(page.getByRole('dialog', { name: '¿Qué vas a decir?' })).toBeVisible();
+    await page.keyboard.press('Escape');
+  }
+});

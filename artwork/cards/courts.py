@@ -4,13 +4,13 @@ from suits import branch,coin
 
 
 # Paper showing through the flesh and the painted silk is a fifth printing color.
-FLESH = '#fffae8'
-FLESH_SHADE = '#e8bd87'
-ULTRAMARINE = '#174664'
-VERMILION = '#a62e22'
-MALACHITE = '#155735'
-BUTTER = '#fff192'
-HAIR_INK = '#372d24'
+FLESH = '#fffef7'
+FLESH_SHADE = '#f2be85'
+ULTRAMARINE = '#033c6c'
+VERMILION = '#a01320'
+MALACHITE = '#005735'
+BUTTER = '#fff58a'
+HAIR_INK = '#211611'
 
 
 def plate(d, pigment):
@@ -27,8 +27,8 @@ def head(x, y, style, reverse=False, scale=1, angle=0):
     """Three-quarter portraits. Coordinates follow the brow and the tip of the nose."""
     royal = style.startswith('king')
     blond = style == 'pageSword'
-    hair = '#d3c9ac' if royal else '#e9bf45' if blond else '#794b2b'
-    hair_light = '#fff6dc' if royal else '#fff28a' if blond else '#ca9556'
+    hair = '#ede4bc' if royal else '#e9cc23' if blond else '#794b2b'
+    hair_light = '#fffdf0' if royal else '#fff28a' if blond else '#ca9556'
     b = p('M-2 3.1 Q.9 4.2 3.8 2.1 L4.4 7 Q5.2 8.3 6.2 8.8 L3.5 10.6 Q.9 10.7 -2.5 9.1 L-2.9 7.3Z', FLESH_SHADE, .45)
     # Strands behind the cheek are carved out of a dark shoulder-length mass.
     b += p('M-4 -6.8 Q-1.8 -10.8 3.9 -9 Q8.1 -7.9 7.3 -2.1 Q6.6 .9 7.5 3.9 Q7.6 5.7 9.2 6.6 Q7.7 7.3 6.9 6.6 L7.7 8.6 L5.3 7.9 L5.7 9.2 Q3.2 8.9 2.7 6.6 L2 7 Q1.4 5.6 1.9 3.1 L2.2 -3.7Z',hair,.51)
@@ -89,6 +89,10 @@ def ground(x, y, w):
     b = plate('M-23 .1 Q-17.5 -1.1 -13.9 -.8 Q-6 -1.9 -3 -1 L3.3 -1.7 L8.8 -1 l4.8 -.3 5.4 .3 4 -.1 -4.1 1.1 -4.6 -.15 -5.7 .95 -5.6 -.1 -6.3 1.0 -5.9 -.43 -3.5 .32 -4.9 -.95Z', '#edd443')
     b += plate('M-15 .2 Q-10.7 -1.2 -6.2 -1.26 L-8.4 -.64 L-.3 -1.21 L-4.3 -.24 L-1.3 -.15 L-7.8 1.05 L-12.2 .75Z M3.1 .61 L9.1 -1.13 L14.5 -1.48 L10.65 -.68 L18.8 -1 L14.6 .15 L8.4 .91Z', GREEN)
     b += line('M-18.65 .1 l4.5 -.34 M-8 .13 l3.8 -.69 M9.4 -.33 l2.2 -.65 M14.2 -.22 l3.1 -.43',.33)
+    # Two offset strokes ground the feet on a strip of yellow and green.
+    b += p('M-20 1.25 L-11 -.1 L-7 .26 L.3 -1.85 L5.2 -1.27 L12.1 -1.94 L18.4 -1.56 '
+           'L7.43 -.58 L1.8 -.72 L-4.5 .71 L-10.62 .54 L-16.4 1.87Z',LEAF,.1,DARK)
+    b += line('M-15 1.55 L-9 .47 M6.8 -.98 L13.9 -1.66 M-6 .42 L3.6 -1.69',.35,GOLD)
     return put(b, x, y, w/44)
 
 
@@ -100,7 +104,7 @@ def stocking(points, color, shoe):
              f'Q{hx+1.0} {hy-3.0} {kx+1.73} {ky+6.66} Q{kx+3.13} {ky+2.4} {kx+1.96} {ky-.14} '
              f'Q{kx+1.5} {ky-1.8} {kx+2.75} {ky-4.69} Q{x+3.32} {y+6.5} {x+3.9} {y}Z')
     b = p(shape,color,.55)
-    shade = INK if color in (CRIMSON,'#49312b') else {GOLD:'#a97520',BLUE:'#234d63'}.get(color,VERMILION)
+    shade = INK if color in (CRIMSON,'#271823') else {GOLD:'#a97520',BLUE:'#234d63'}.get(color,VERMILION)
     b += plate(f'M{x-2.65} {y+.8} L{x+1.2} {y+1.6} Q{x-.1} {y+7.4} {kx-.55} {ky-3.05} '
                f'Q{kx-.38} {ky-1.75} {kx-1.46} {ky-.65} Q{kx-2.05} {ky-2.9} {x-2.65} {y+.8}Z '
                f'M{kx-1.98} {ky+1.9} Q{kx-.07} {ky+2.45} {kx+.25} {ky+6.25} L{hx-.58} {hy-2.62} '
@@ -172,7 +176,8 @@ def medal(x,y,r=1):
 def court_sword(x,y,ang=0,scale=1):
     # A long narrow court blade has a much shorter grip than the pip engraving.
     b=p('M-1.4 -.5 L-1.25 -40.8 L.1 -45.2 L1.45 -41.1 L1.05 -.5Z','url(#steel)',.43)
-    b+=line('M-.35 -1.0 L-.3 -40.8',.24,'#d3f3f1')
+    b+=line('M-.35 -1.0 L-.3 -40.8',.29,'#e2fcff')
+    b+=p('M.12 -44 L.94 -40.9 L.92 -1.37 L.42 -1.73Z','#006eaf',.12,NAVY)
     b+=p('M-1.05 1 L1.1 1 L.95 7.4 L-.95 7.4Z',OCHRE,.35)
     for j in range(3): b+=line(f'M-.85 {2.3+j*1.4} l1.7 -.55',.43,CRIMSON)
     b+=p('M-3.8 -.2 Q-4.9 .5 -4.4 1.9 Q-5.7 2.2 -5.5 .6 Q-5.6 -1.4 -3.8 -1.6 Q-1.6 -1.45 .1 -.7 Q2.1 -1.4 3.5 -1.3 Q4.9 -.9 4.3 .6 Q4.15 1.55 3.3 1.1 Q3.65 .15 3 .1 L1.1 .75 L.6 1.8 L-.85 1.8 L-1.4 .75Z',GOLD,.42)
@@ -242,7 +247,7 @@ def heraldic_housing(s):
     if s == 0:
         b=p('M35.73 62.9 Q39.68 61.14 44.39 61.15 L43.06 64.04 L41.25 65.22 '
             'L37.81 72.98 L34.07 76.39 L31.76 84.88 L28.02 86.01 L28.68 82.22 L32.06 74.36Z',
-            '#e8c436',.38)
+            '#ffdc22',.38)
         b+=p('M35.78 66.92 L38.91 64.52 L36.25 71.86 L33.23 76.0 L31.37 82.62 L29.83 83.17 '
              'L31.07 78.81Z',GREEN,.31)
         b+=line('M34.12 73.52 l-2.11 4.28 M35.71 69.83 l1.11 -2.2 M28.65 85.03 l1.76 -.81',.33,BUTTER)
@@ -272,18 +277,18 @@ def heraldic_housing(s):
 def pages(s):
     # Each plate specifies the weight-bearing foot, hips, shoulder line and arms.
     b=ground([46,49,44,46][s],115.2,[40,41,42,42][s])
-    legs=[[(45,70,48.5,89.3,52.2,111.5,-1),(52.5,70.3,48,92.5,53.5,112.8,1)],
+    legs=[[(44.2,70,45.6,89.3,47.1,111.9,-1),(53,70.3,50.1,92,52.1,112.8,1)],
           [(48.8,70,43.6,91.9,40.6,114.2,-1),(57.5,70.5,55.15,90.3,54.3,110.8,1)],
           [(41.2,75,39.2,92,36.8,112.8,-1),(53.5,74.7,52.7,92.6,49.9,113.2,1)],
           [(31.3,72.8,34.4,90.1,35.8,111.4,-1),(41.4,73.1,43.4,91.9,47.4,114.3,1)]][s]
     for j,leg in enumerate(legs):
-        b+=stocking(leg,[[CRIMSON,RED],[BLUE,'#49312b'],[RED,RED],[GOLD,RED]][s][j],BLUE if s==0 else GREEN)
+        b+=stocking(leg,[[CRIMSON,RED],[BLUE,'#271823'],[RED,RED],[GOLD,RED]][s][j],BLUE if s==0 else GREEN)
         if s==3: b+=line('M32.2 78 Q34 88 35.4 95 M42.3 78 Q44.5 91 46 101',1.1,GOLD)
     if s==0:
         b+=p('M34.9 38.1 Q38.1 33.2 42.2 35 L41.8 45.7 L37.2 49.2 Q34.8 51.8 31.1 50.6 Q28.2 49.5 27.2 45.2 L26.4 34.3 L30.2 34 L32.9 44.2Z',GOLD,.57)
         b+=p('M34.9 38.1 Q38.4 33.2 42.9 35.4 L42.2 45.7 L38.8 48.3 L36 45.4 L34.2 46.4 L32.7 43.8Z',RED,.47)
         b+=line('M36 39.3 Q36.5 42 34.7 43.7 M38.8 38 Q39 43 36.8 44.9 M28.4 36 Q28.6 43.1 30.8 47.7',.31)
-        b+=put(coin(),25.9,21.1,.54)+hand(28.2,32.2,-5)
+        b+=put(coin(),28.1,21.9,.602)+hand(28.2,32.2,-5)
         b+=p('M57.4 35.4 Q61.5 34.8 64.7 38.3 L67.9 44.4 L65.2 47.2 L61.3 47.4 L58.7 43.4Z',RED,.54)
         b+=p('M62.5 45.7 L65.9 43.6 Q68.9 46.9 69.7 49.9 Q70.5 51.7 68.1 53.8 L59.7 57.9 L56.1 56.3 L62.3 51.7 L63.6 50.1Z',GOLD,.52)
         b+=p('M39.2 35.1 L43.6 32.7 L50.7 34.1 L57 33.8 L62.2 35.8 Q60.4 37.8 60.4 41.9 L58.4 48.1 L60.3 55.2 Q51.1 61.5 40.2 58.7 L42.2 54.1 Q37.7 48.5 39.2 35.1Z',BLUE,.62)
@@ -299,7 +304,7 @@ def pages(s):
         b+=p('M40 36 Q44.3 34 48.6 35.2 L45.6 44.3 L38.4 46.9 L34.7 49.6 Q30.6 51.4 28.4 48.8 L25.5 36.2 L29.4 35.9 L32.8 43.6 L35.2 39Z',RED,.55)
         b+=p('M39.2 35.6 Q43.9 32.6 47.1 35.5 L44 42.7 L40.1 45.4 L38.8 44.8 L37.2 47 L34.3 46.5 L35.3 43.6 L33.4 43 L35.6 38.7Z',GREEN,.5)
         b+=line('M35.7 41.6 Q39.2 37.2 42.4 36 M37.8 44.7 Q39 41.6 42 39.4 M27.3 37.2 L30.4 46.4',.35,GOLD)
-        b+=court_cup(27.05,24.8,.96)+hand(27.15,35.6,2,1,True)
+        b+=court_cup(28.7,24.8,.99)+hand(27.15,35.6,2,1,True)
         b+=p('M58.9 35.5 Q63.2 33.5 66.9 38.5 L69.1 45.3 Q67.2 49.6 68.2 52.5 L65.2 56.4 L61.9 54.5 L63.9 50.7 L62.3 46.6 L59.7 44.6Z',RED,.54)
         b+=p('M61.2 33.7 L65.4 35.8 Q67.1 38.5 67.5 40.7 L69.4 41.2 L68.4 44 L69.1 46.9 L64.2 47.7 L61.8 44.1 L59.4 40.7Z',GREEN,.48)
         b+=p('M42.8 34.2 L47.1 32.9 L52.2 34.2 L56 33.9 L61.3 32.9 L64.6 37.3 L62.1 45.6 L63 51.6 L60.5 54.4 L61 58.2 L54.4 62 L45.5 60 L44.1 55.9 Q47.4 48.6 45 43.2Z',GREEN,.59)
@@ -320,7 +325,7 @@ def pages(s):
         b+=p('M35.2 57.4 Q43.4 57.9 55.8 53.9 L57.5 56.4 Q56.5 57.3 55.6 57.5 L58 62.6 L56.7 64 L54.2 58.2 Q46 61.5 35.3 60.2Z',GOLD,.45)
         b+=p('M31.2 36.3 Q37.7 31.7 41.9 32.2 L48.3 35.4 L54.8 34.5 L57.9 36.4 L60.1 41.7 L62.2 46.2 Q56.4 46.5 52.7 48.1 Q42.8 46.6 36.8 38.5Z',RED,.53)
         b+=line('M36.2 35.5 Q42.9 42.3 52.7 43.5 M42.5 36.7 Q49.7 40.9 55.8 39.6 M49.5 45.3 Q54.2 46.7 59.8 43.9',.39)
-        b+=court_sword(22.7,58.1,-.8)+hand(22.6,60.6,1,1,True)
+        b+=court_sword(24.4,58.1,-.3)+hand(24.2,60.6,1,1,True)
         b+=head(43.7,25.5,'pageSword',False,.94)
     else:
         b+=p('M26.6 36.9 Q23.6 36.5 21.7 41 L19.9 53.8 L16.8 61.9 Q18 67.5 23.9 66.4 L28.8 61.7 L29.6 48.2Z',GREEN,.5)
@@ -355,6 +360,22 @@ def pages(s):
     if s==0:
         for xx,yy in [(36,39),(38,37.8),(62.9,38.2),(64.2,40.9)]:
             b+=put(p('M-.6 .1 q-.2 -1.6 .6 -2.3 l.25 1.9Z',GOLD,.17),xx,yy,.8,19)
+    # Small silk rosettes and split-colour hose distinguish the four sotas.
+    if s==0:
+        b+=line('M43.7 77 Q44.2 81.4 45 87 M50.6 97 Q51.75 103.4 51.8 108',.78,VERMILION)
+        b+=p('M36.1 68.5 Q45 72.1 56.35 69.3 L56.74 71.3 Q45.1 74.1 36.12 70.41Z',GOLD,.35)
+    if s==1:
+        b+=p('M48 73 L51.5 72.5 L45.5 90.6 L42.3 107 L41.1 107.7 L42.2 90.5Z',RED,.27)
+        b+=p('M45.5 37.2 L48.1 35.2 Q52.2 44.4 61.7 49.9 L61 52.3 Q50.9 46.5 45.5 37.2Z',GOLD,.33)
+        for x,y in [(47.2,37.2),(49.1,40.3),(51.64,43.39),(54.2,45.9),(56.98,48.19),(60.1,50.3)]:
+            b+=c(x,y,.58,RED,INK,.17)
+    if s==2:
+        b+=p('M32.8 71.1 Q47.2 75.65 58.16 70.8 L58.53 73.11 Q45.9 77.55 31.6 73.6Z',GOLD,.32)
+        b+=line('M34.54 72.13 Q48 75.8 57.5 72.28',.46,BLUE)
+    if s==3:
+        b+=p('M40.4 76.38 L43.7 75.66 L44.6 91.84 L47.42 111.02 L45.47 110.66 L42.6 92.7Z',GOLD,.24)
+        b+=line('M30.8 75.35 Q33.1 85.1 33.23 91.82 L34.74 110.09',1.1,RED)
+        b+=p('M27.8 58 Q38.1 60.8 49.22 55 L49.4 57.04 Q38.6 62.29 27.2 60.15Z',GOLD,.26)
     return g(b+page_silk(s),name=['Page of coins','Page of cups','Page of swords','Page of batons'][s])
 
 def cut_inside(name, outline, paint):
@@ -564,7 +585,7 @@ def sovereign(s):
         b+=p('M57.5 33.6 Q63 34.4 65 42.4 L68 53.8 Q66.9 58.5 61 60.3 L55.9 55.4 L59.2 50.8 L54 43.5Z',RED,.57)
         b+=p('M59.4 53.5 Q64.2 53.2 63 57.3 L61.4 64.8 L57.4 68.8 L53.2 66.5 L51.2 63.2 L56.4 57.1Z',GOLD,.51)+hand(52.2,62.8,244)
         b+=p('M31.8 44.2 Q30 48.2 29.2 58.8 L27.1 65.2 L21.4 65.7 L20.5 46.2 L23.5 43.8 L26.2 47.8Z',GOLD,.52)
-        b+=hand(23.9,42.5,-8)+put(coin(),25.3,26.5,.64)
+        b+=hand(23.9,42.5,-8)+put(coin(),26.55,26.55,.66)
     elif s==1:
         b+=p('M36.5 36.4 Q31 37 29 43.3 L25.8 47.9 L25 54 L29.8 56.3 L34.9 51.3 L38.1 44.5Z',RED,.55)
         b+=p('M24.7 49.1 L28.3 51.1 L30 58.1 L28.2 65.5 L22.9 65.7 L20.2 62.7 L20.2 48 L23 47.2Z',GOLD,.5)+hand(22.2,47.3,-57)+court_cup(21.19,34.0,1.05)
@@ -577,7 +598,7 @@ def sovereign(s):
     else:
         b+=p('M55.1 35.1 Q62.7 39.5 63.5 46.5 L68.3 50.3 L67.6 56.6 L63.3 59.4 L60.8 54.5 L56.8 53.4Z',BLUE,.56)
         b+=p('M63.6 55.4 Q66.6 53.9 68 57.7 L68.2 61.5 L64.4 63.4 L61.9 60.1Z',GOLD,.43)+hand(65.9,65.4,180)
-        b+=put(branch('green'),25.7,38.8,1.32,-11,1.06)+hand(30.1,61.1,168,1,True)
+        b+=put(branch('green'),28.25,39.9,1.25,-5.4,1.024)+hand(30.1,61.1,168,1,True)
         b+=p('M39 32.1 Q45.2 34.6 50.9 32.3 L55 34.2 L54.2 37.7 Q46.5 40.1 39 37.1Z',GOLD,.45)+embroidery(40.6,37.4,16)
     b+=p(collar,BLUE,.55)+mantle_folds(s,collar)
     folds=[
@@ -610,6 +631,10 @@ def sovereign(s):
     if s==1:
         b+=line('M36.2 43.3 q.2 3.1 -2.4 6.3 M35.2 42.9 l-1.7 4.3 M61.7 56.6 l-.7 5.2 M22.8 52.2 q-.5 4.2 .6 7.2',.31)
     b+=royal_velvet(s,mid,h)+royal_sleeves(s)
+    # Enamel clasps and gilded trefoils run down the opening of the robe.
+    for i in range(4):
+        b+=put(palmette(),mid,73+i*6.1,.49,180 if i%2 else 0)
+        b+=c(mid,72.67+i*6.1,.65,RED,INK,.19)
     b+=head([48.6,48.4,50.4,47.4][s],[24.8,25.1,25.0,25.3][s],'king'+str(s),s in (0,3),1.03)
     return g(b,name=['King of coins','King of cups','King of swords','King of batons'][s])
 
@@ -691,8 +716,8 @@ def horse_head(s, coat, mane):
 
 
 def steed(s):
-    coats = [('#fff6dc','#42392c','#c6b798'),('#fff3d8','#46392e','#d1ba96'),
-             ('#f8edcf','#4c4234','#c2b699'),('#fff0ce','#70442a','#c5a584')]
+    coats = [('#fffdf0','#211b17','#c6b798'),('#fffcf0','#261b16','#d1ba96'),
+             ('#fffde9','#272116','#c2b699'),('#fff2cf','#562911','#c5a584')]
     coat,mane,shade = coats[s]
     # Far fore, far hind, near fore, near hind. Each horse has its own gait.
     gaits = [
@@ -859,9 +884,9 @@ def rider(s):
         b+=puff(37.87,37.96,RED,30,1.07)
         b+=fluting(26.27,39.11,6.72,.75,-24,'#b77524',BUTTER)
         if s==0:
-            b+=put(coin(),26.07,21.07,.62)+hand(26.81,36.28,-2)
+            b+=put(coin(),31.3,21.98,.645)+hand(27.25,36.28,9)
         else:
-            b+=court_cup(26.82,23.05,1.10)+hand(26.75,35.76,-3,1,True)
+            b+=court_cup(29.65,23.44,1.07)+hand(26.75,35.76,-3,1,True)
         b+=p('M57.23 34.42 Q61.43 35.04 61.49 39.36 L60.88 44.1 L59.98 48.77 '
              'Q59.63 51.91 56.37 52.1 L48.75 51.67 L47.52 50.58 L48.52 48.48 '
              'L54.98 48.57 Q56.24 47.2 55.75 44.71 L54.98 39.52Z',GOLD,.51)
@@ -876,7 +901,7 @@ def rider(s):
         if s==2:
             b+=court_sword(54.72,48.79,27,.92)+hand(53.86,51.59,166,1,True)
         else:
-            b+=put(branch('green'),56.13,33.42,1.09,30,1.05)+hand(45.98,52.77,182,1,True)
+            b+=put(branch('green'),55.1,33.42,1.08,27,1.05)+hand(45.98,52.77,182,1,True)
         b+=p('M39.1 37.34 Q36.57 38.24 36.75 41.38 L38.43 45.55 L40.77 48.56 '
              'L37.01 50.56 L35.63 50.44 L34.68 52.0 L35.32 53.36 L38.01 53.9 '
              'Q42.29 53.45 45.84 50.69 L46.38 48.75 Q43.95 44.7 43.78 41.02Z',GOLD,.49)
@@ -885,7 +910,9 @@ def rider(s):
         b+=hand(35.54,52.29,261,1,True)
     xx,yy,reverse,sz,angle=[
         (50.69,24.85,False,.94,-4),(53.52,25.18,True,.96,-3),
-        (46.34,24.81,False,.94,9),(47.78,24.90,True,.94,-5)][s]
+        (46.34,24.81,True,.94,9),(47.78,24.90,True,.94,-5)][s]
+    if s==2:
+        b+=p('M32 52.3 L34.26 50.82 L35.7 51.4 Q30.8 53.48 31.3 58.93 L28.85 56.14Z',GOLD,.28)
     b+=head(xx,yy,['knightCoin','knightCup','knightSword','knightBaton'][s],reverse,sz,angle)
     if s>=2:
         b=g(b,'translate(89 0) scale(-1 1)')

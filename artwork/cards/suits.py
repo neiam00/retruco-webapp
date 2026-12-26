@@ -4,12 +4,12 @@ from engraving import *
 
 def cameo():
     """A left-facing bust cut for the coin die, including neck and drapery."""
-    brown, umber, glint = '#713d1d', '#3b2a1f', '#ffe382'
+    brown, umber, glint = '#702d15', '#241509', '#ffec79'
     b = p('M-4.8 8.2 Q-1.1 5.9 -1.8 3.9 Q-3.7 4.55 -4.9 3.7 Q-5.6 3.1 -5.22 2.08 '
           'Q-5.9 1.73 -5.52 1.04 L-6.05 .69 L-5.8 .02 L-6.93 -.26 Q-7.3 -.52 -6.7 -1.42 '
           'Q-5.72 -2.82 -5.29 -4.04 Q-5.46 -6.21 -4.37 -7.65 Q-2.74 -10.27 .71 -9.36 '
           'Q5.05 -8.32 4.02 -4.24 L2.43 -.83 Q1.62 1.7 1.92 3.07 Q2.49 4.59 4.58 5.65 '
-          'L4.86 6.84 L-2.42 9.37Z', '#efad4c', .37)
+          'L4.86 6.84 L-2.42 9.37Z', '#ffca46', .37)
     # The facial relief uses a warm shadow under the brow and jaw and a reserve
     # of light down the nose. The narrow hatched cuts follow the cheek.
     b += p('M-4.71 -6.78 Q-5.47 -5.3 -4.94 -4.41 L-5.41 -3.07 L-6.73 -.62 L-6.06 -.61 '
@@ -48,7 +48,7 @@ def cameo():
     b+=c(1.32,-.45,.37,glint,umber,.21)
     b+=p('M-5.5 8.56 Q-4.38 7.78 -3.03 7.46 Q-.38 6.68 2.46 4.79 Q3.53 4.47 4.63 5.02 '
          'Q5.51 5.12 5.78 5.98 Q6.66 6.48 7.08 7.40 L6.44 7.83 Q2.33 7.48 -.9 9.41 '
-         'Q-3.05 10.47 -5.40 9.91Z', '#b73825', .37)
+         'Q-3.05 10.47 -5.40 9.91Z', '#c81c25', .37)
     b+=line('M-4.73 9.13 Q-1.36 8.4 2.6 5.78 M-2.53 9.34 Q1.11 7.45 3.75 6.61 '
             'M3.55 5.23 l1.54 1.47 M4.32 5.15 l1.47 1.26',.20,'#f4af47')
     b+=etch_band(((-4.83,2.97),(-3.58,4.47),(-.92,3.40),(.56,1.37)),
@@ -66,11 +66,11 @@ def cameo():
 
 
 def coin():
-    b = c(0,0,15, '#f6c537', INK, .54)
-    b += c(0,0,14.42,'url(#coin-field)', '#cc8e1b', .21)
+    b = c(0,0,15, '#ffd33d', INK, .67)
+    b += c(0,0,14.42,'url(#coin-field)', '#9d621b', .21)
     # Individual flutes give the die a dark milled edge even on the small coins.
     for j in range(70):
-        b+=g(p('M-.20 -15.20 L.12 -15.38 L.34 -14.73 L.08 -14.17Z','#453523',.09),
+        b+=g(p('M-.33 -15.04 L.04 -15.51 L.36 -15.11 L.24 -14.7 L-.11 -14.29Z','#1d1710',.09),
              f'rotate({j*360/70:.2f})')
     b += line('M-11.38 8.93 A14.48 14.48 0 0 1 -4.91 -13.59',.28,'#ffdd64')
     for j in range(64):
@@ -82,19 +82,19 @@ def coin():
         b += line(f'M{r*cos(a):.2f} {r*sin(a):.2f} q{-cos(a)*cuts + sin(a)*.13:.2f} '
                   f'{-sin(a)*cuts-cos(a)*.13:.2f} {-2.12*cos(a)*cuts:.2f} {-2.12*sin(a)*cuts:.2f}',
                   .16,'#b58225')
-    return b+put(cameo(),-.22,.6,1.08)
+    return b+put(cameo(),-.08,.75,1.025)
 
 def chalice():
     """Gilded covered cup with a repoussé lid, enamel bowl and turned foot."""
-    brass, shadow, light = '#f3c32c', '#a77822', '#fff18a'
+    brass, shadow, light = '#f9db20', '#776d1b', '#fff18a'
     b = p('M-8.62 13.13 Q0 12.72 8.62 13.13 L8.55 14.79 H-8.55Z',brass,.43)
-    b += p('M-8.7 13.05 Q0 12.64 8.7 13.05 L8.7 13.69 Q0 13.41 -8.7 13.69Z','#59abc0',.22)
+    b += p('M-8.7 13.05 Q0 12.64 8.7 13.05 L8.7 13.69 Q0 13.41 -8.7 13.69Z','#0495b7',.22)
     b += p('M-6.96 12.79 Q-6.66 11.62 -5.25 11.51 Q-4.44 10.34 -3.11 10.32 '
            'Q-1.13 8.36 -1.30 6.92 L1.19 6.92 Q1.38 8.9 3.03 10.32 Q4.63 10.39 5.28 11.54 '
            'Q6.67 11.71 6.96 12.78 Q.24 13.09 -6.96 12.79Z',brass,.35)
     b += line('M-5.94 12.25 Q-.15 12.88 5.92 12.25 M-4.38 11.46 Q-.07 12.13 4.27 11.45 '
               'M-2.31 10.66 Q-1.38 9.94 -.97 9.03 M2.38 10.74 L1.28 9.65',.21)
-    b += p('M-1.46 9.68 Q-.66 8.61 -1.79 6.32 L1.67 6.31 Q.81 8.35 1.57 9.73Z','#67afbb',.26)
+    b += p('M-1.46 9.68 Q-.66 8.61 -1.79 6.32 L1.67 6.31 Q.81 8.35 1.57 9.73Z','#2087a8',.26)
     b += ellipse(0,6.19,2.35,.67,brass,INK,.29)
     b += p('M-10.18 -5.06 Q-8.87 -3.2 -8.15 -1.40 Q-7.20 .69 -6.33 1.19 '
            'Q-5.26 4.05 -2.82 5.26 Q-1.46 6.12 -.17 6.08 Q1.8 5.89 3.48 4.89 '
@@ -118,7 +118,7 @@ def chalice():
            'Q5.82 -11.71 6.56 -10.33 Q7.77 -8.66 10.46 -6.56 Q.20 -9.50 -10.47 -6.6Z',brass,.45)
     b += p('M-8.96 -7.84 Q-7.63 -9.12 -6.78 -9.59 L-5.24 -9.37 L-4.02 -10.53 L-2.68 -10.20 '
            'L-1.47 -11.44 L-.07 -10.93 L1.21 -11.50 L2.71 -10.2 L4.08 -10.54 L5.28 -9.4 '
-           'L6.64 -9.58 L8.83 -7.87 Q.04 -10.33 -8.96 -7.84Z','#438daa',.23)
+           'L6.64 -9.58 L8.83 -7.87 Q.04 -10.33 -8.96 -7.84Z','#0093c5',.23)
     b+=line('M-8.97 -7.20 Q0 -9.76 8.97 -7.20 M-10.44 -5.88 Q0 -8.0 10.39 -5.94',.19,light)
     for x in (-4.3,-2.85,-1.37,1.37,2.85,4.3):
         b+=line(f'M{x:.2f} {-12.99+abs(x)*.31:.2f} q{x*.07:.2f} .60 {x*.21:.2f} 1.09',.15,shadow)
@@ -131,27 +131,42 @@ def chalice():
                        ((-7.65,-4.32),(-7.16,-3.11),(-7.21,-1.81),(-5.59,-.01)),10,'#842c23',.21),side)
         b+=g(etch_band(((-8.88,-7.47),(-7.6,-8.64),(-6,-11.38),(-3.01,-12.26)),
                        ((-7.47,-7.80),(-6.58,-8.63),(-4.96,-10.72),(-2.51,-11.81)),9,'#8d6f1e',.18),side)
+    # Stamped beading on the rim, ruby bowl and gold scallops on the lid.
+    for i in range(-5,6):
+        x=i*1.78
+        y=-6.96+.012*x*x
+        b+=ellipse(x,y,.44,.34,PALE,INK,.14)
+    for k in (-1,1):
+        b+=g(p('M1.3 -4.92 Q2.93 -4.52 4.82 -4.92 Q4.28 -4.01 4.33 -3.53 '
+               'Q2.61 -4.20 2.12 -3.42Z',PALE,.13)+
+             line('M2.3 -12.23 L1.97 -11.52 M4.06 -11.57 L3.56 -10.65 M5.72 -10.37 L5.12 -9.82',.26),
+             f'scale({k} 1)')
+    b+=p('M-2 3.08 L0 1.25 L2 3.08 L1.29 4.9 L0 5.9 L-1.29 4.9Z',brass,.24)
+    b+=ellipse(0,3.56,.67,.86,light,INK,.14)
     return b.replace('fill="#ce2124"', 'fill="url(#red-enamel)"')
 
 def sword(long_guard=False):
     """Blue-steel blade and chased brass furniture. The larger hilts have a bow."""
-    gold, bright, etch = '#f3c936', '#fff082', '#705420'
+    gold, bright, etch = '#ffe11b', '#fff873', '#5c3d0b'
     if long_guard:
         b=p('M-1.91 -9.37 L1.89 -9.37 L1.79 21.89 L.06 24.05 L-1.85 21.82Z',
-            '#5fbdd6',.4)
-        b+=p('M-.31 -9.13 L1.67 -9.13 L1.55 21.68 L.05 23.67Z','#2283a9',.07)
+            '#36b6e6',.4)
+        b+=p('M-.31 -9.13 L1.67 -9.13 L1.55 21.68 L.05 23.67Z','#0076b9',.07)
         b+=p('M-1.04 -8.75 L-.55 -8.97 L-.10 23.26 L-.50 22.66Z','#c4edf3',0)
     else:
-        b=p('M-2.10 -8.51 Q-.11 -8.11 2.22 -8.55 L1.79 -1.93 L.75 14.18 L-.06 24.04 '
-            'L-.89 13.63 L-1.94 -1.98Z','#78c6d8',.42)
-        b+=p('M.27 -8.14 L1.96 -8.31 L1.52 -.56 L.61 14.93 L-.05 23.13Z','#247698',.08)
+        b=p('M-2.10 -8.51 Q-.11 -8.11 2.22 -8.55 L1.79 -1.93 L.95 13.98 L-.06 24.04 '
+            'L-1.05 13.63 L-1.94 -1.98Z','#7acdef',.42)
+        b+=p('M.27 -8.14 L1.96 -8.31 L1.52 -.56 L.61 14.93 L-.05 23.13Z','#027fbe',.08)
         b+=p('M-1.63 -7.71 L-.58 -8.04 L-.08 19.95Z','#c9e9e8',0)
+    # A scored fuller and a long highlight leave two distinct blue faces.
+    b+=line('M.06 -8.18 L.04 21.84',.22,'#054577')
+    b+=line('M-1.39 -8.2 L-.49 13.9',.25,'#e2f9ff')
     b+=p('M-1.44 -19.08 Q.03 -19.67 1.50 -18.96 L1.29 -17.49 L1.62 -16.52 L1.28 -15.51 '
          'L1.52 -14.67 L1.27 -13.54 L1.43 -12.18 L1.76 -11.28 L-1.65 -11.28 L-1.31 -12.57 '
-         'L-1.45 -13.73 L-1.18 -14.78 L-1.42 -15.87 L-1.15 -16.98Z','#dfb940',.36)
+         'L-1.45 -13.73 L-1.18 -14.78 L-1.42 -15.87 L-1.15 -16.98Z','#f7d51b',.36)
     for j in range(4):
         y=-17.9+j*1.63
-        b+=p(f'M-1.32 {y:.2f} l2.72 -.67 v.60 l-2.69 .77Z','#b34428',.17)
+        b+=p(f'M-1.32 {y:.2f} l2.72 -.67 v.60 l-2.69 .77Z','#bd2024',.17)
         b+=line(f'M-.87 {y+.69:.2f} l1.82 -.54',.15,'#fff092')
     b+=p('M-1.69 -19.08 L-1.74 -19.64 Q-2.50 -20.42 -1.74 -21.58 Q-1.78 -22.26 -.87 -22.75 '
          'Q-.53 -23.30 .02 -23.77 Q.82 -23.41 1.06 -22.75 Q1.93 -22.44 1.78 -21.64 '
@@ -181,7 +196,21 @@ def sword(long_guard=False):
          'Q3.88 -12.25 1.62 -11.60Z',gold,.39)
     b+=line('M-4.99 -10.83 Q-3.54 -11.66 -2.2 -10.93 M2.27 -10.96 Q3.6 -11.56 5.01 -10.97 '
             'M-1.46 -9.29 Q.12 -9.54 1.53 -9.29',.17,etch)
-    b+=ellipse(0,-10.71,1.14,.66,bright,INK,.21)
+    b+=ellipse(0,-10.71,1.14,.66,bright,INK,.24)
+    if long_guard:
+        # The chased basket reads as a single gold crescent from across the table.
+        for j in range(13):
+            a=(j-6)*.211
+            x=1.73+6.22*cos(a)
+            y=-15.60+5.15*sin(a)
+            b+=g(p('M-.57 -.22 L-.44 .18 L.45 .29 L.36 -.13Z',etch,.08,etch),
+                 f'translate({x:.2f} {y:.2f}) rotate({a*180/pi:.2f})')
+        for j in range(4):
+            b+=line(f'M-1.34 {-18.21+1.60*j:.2f} l2.67 -.40',.35,'#d51f22')
+    else:
+        for x in (-3.59,3.59):
+            b+=ellipse(x,-11.02,.59,.35,RED,INK,.16)
+    b+=c(0,-10.65,.45,BLUE,INK,.15)
     return b
 
 def leaf(x,y,s,ang):
@@ -195,9 +224,9 @@ def leaf(x,y,s,ang):
 def branch(color='green',sprouts=False):
     """Painted bastón with split bark, raised knots and a diagonal end cut."""
     wood={
-        'green': ('#167a42','#185936','#53a644','#ecc832','#9bc244'),
-        'red': ('#ce2c25','#982d26','#e5522b','#f7c438','#ea7231'),
-        'gold': ('#f0c334','#ba8827','#ffda44','#f9df51','#e7b32a'),
+        'green': ('#007b40','#004c36','#66b534','#ffe126','#beda32'),
+        'red': ('#d31c23','#951422','#eb2e25','#ffda23','#fa6938'),
+        'gold': ('#ffca2d','#b35a18','#ffdf27','#fff356','#f79521'),
     }
     ground, dark, mid, vein, light = wood[color]
     bark='M-.90 -22.71 Q-3.18 -22.5 -4.54 -20.17 Q-5.11 -18.97 -5.15 -17.59 L-5.83 -16.20 Q-5.55 -14.30 -5.89 -13.14 L-5.46 -11.51 L-5.62 -9.86 L-4.99 -8.31 L-5.24 -6.66 L-4.48 -4.77 L-4.62 -3.15 L-3.97 -1.71 L-4.09 .11 L-3.55 1.46 L-3.76 3.23 Q-3.30 5.16 -3.31 6.33 L-2.88 8.71 L-2.93 10.54 L-2.45 12.6 L-2.56 14.51 L-2.18 16.02 L-2.30 18.32 L-2.04 21.26 Q-.16 22.71 1.80 21.64 L1.78 19.27 L2.01 17.0 L1.81 15.39 L2.21 12.96 L2.12 11.49 L2.63 8.75 L2.52 7.16 L3.09 5.30 L2.94 3.52 L3.67 1.37 L3.72 -.40 L4.28 -1.9 L4.17 -4.00 L4.75 -5.88 L4.68 -7.76 L5.31 -9.66 L5.09 -11.85 L5.48 -13.70 L5.07 -15.5 Q5.22 -17.72 4.07 -19.56 Q3.40 -21.76 1.73 -22.40 Q.46 -23.04 -.90 -22.71Z'
@@ -233,7 +262,14 @@ def branch(color='green',sprouts=False):
         knot+=line('M-.91 .77 Q-.13 1.69 .77 .62 M-.57 -.03 Q-.34 -.88 .26 -.75',.21,dark)
         b+=put(knot,x,y,size,angle)
     cuts='M-3.52 -18.64 q-.73 1.09 -.69 2.29 M-3.70 -14.89 l.4 2.14 M2.36 -19.27 q.97 1.64 .63 3.71 M3.38 -13.30 l-.24 1.83 M-2.66 -10.53 l.21 1.8 M-2.73 -7.50 q.66 1.49 .41 2.68 M2.27 -4.08 l-.43 2.5 M-2.05 .56 l.43 2.46 M1.23 7.13 l-.16 1.62 M-.91 10.12 l.22 3.02 M.92 14.63 l-.28 2.91 M-1.27 16.19 l.25 2.53'
-    b+=line(cuts,.20,dark)
+    b+=line(cuts,.26,dark)
+    # Alternate slashes of exposed sapwood with small cut-off shoots.
+    for j,(x,y,a) in enumerate([(-.4,-16,-12),(1.0,-7,12),(-.68,1,-8),(.11,10.3,8)]):
+        blaze=p('M0 -2.7 Q1.34 -1.53 .72 .11 L.03 2.76 Q-.07 1.17 -.89 .28 Q-1.38 -.81 0 -2.7Z',vein,.2,dark)
+        blaze+=line('M-.28 -1.27 Q.43 -.13 .28 1.29',.24,PALE)
+        b+=put(blaze,x,y,.85-j*.085,a)
+    for x,y,a in [(-5.27,-14,6),(4.42,-8,-19),(-3.24,.85,12),(2.18,10.7,-24)]:
+        b+=put(ellipse(0,0,.72,1.16,vein,INK,.24)+ellipse(0,0,.34,.69,PALE,dark,.16),x,y,1,a)
     b+=p('M-2.13 20.70 Q-.46 19.27 1.02 18.92 Q1.96 18.65 2.26 19.41 '
          'Q2.62 20.13 1.65 21.18 Q.49 22.68 -1.27 23.30 Q-2.07 23.48 -2.34 22.83 Q-2.59 21.85 -2.13 20.70Z',vein,.32)
     b+=line('M-1.95 22.71 Q-.33 22.13 1.59 19.57 M-1.35 22.31 Q-.58 21.91 .05 21.12',.17,dark)
@@ -480,15 +516,38 @@ def ace_coin():
         a+=line('M18.5 105.7 Q16.5 112.5 18.7 115.7 M21.8 112.1 Q24.2 112 25.8 109.1',.3,PALE)
         b+=g(a,'translate(89 0) scale(-1 1)' if mirrored else '')
     b+=p('M17.8 23.3 L22.7 21.7 Q45 7.4 67.1 21.2 L72.3 17.6 L69 23.6 L64.1 29.4 Q45.4 17.1 25.6 29.6Z',RED,.58)
-    b+=ribbon_text('R E T R U C O',44.6,21.7,3.3)
+    # Set the name on an arc so the end letters stay on the ribbon.
+    for i,letter in enumerate('RETRUCO'):
+        t=i-3
+        b+=put(ribbon_text(letter,0,1.5,4.1,'#fff0a6'),44.5+4.65*t,18.58+.381*t*t,1,t*8.8)
     b+=c(44.5,55.8,26.3,GOLD,INK,.72)+c(44.5,55.8,24.8,PALE,INK,.35)+c(44.5,55.8,23.6,'url(#gold)',INK,.6)
     for i in range(80): b+=g(line('M44.5 30 l-.25 1.4',.34),f'rotate({i*4.5} 44.5 55.8)')
-    b+=put(cameo(),45.5,55.6,1.72)
+    b+=c(44.5,55.8,22.88,'url(#coin-field)',OCHRE,.29)
+    for i in range(72):
+        b+=g(p('M44 31.21 l.5 -.66 .5 .66 -.5 .92Z',INK,.1),f'rotate({i*5} 44.5 55.8)')
+    b+=put(cameo(),44.8,56.6,1.64)
     b+=flower(44.5,87.8,1.28,8)+put(palmette(),44.5,95.9,1.13)
     b+=p('M18 94.2 L23 95.4 Q43.8 94.3 65.8 95.4 L71.2 93.7 L68.6 98.9 L71.3 103.4 L68.8 106.6 L65.1 104.9 Q45.9 103.8 24 105 L18.3 107.1 L19.7 102.1 L16.9 99.8Z',GOLD,.56)
     b+=p('M20.7 96.9 Q45 95.1 68.4 96.5 L66.8 99.8 L68.5 103.1 Q45.2 101.9 20.7 104 L22.7 100.5Z',RED,.46)
-    b+=ribbon_text('N A I P E S   F I N O S',44.8,101.5,3.3)
+    b+=ribbon_text('PLAYING CARDS',44.5,101.8,4.12,'#ffffec')
     b+=flower(44.6,111.4,2.22,7,GOLD)+flower(44.6,111.4,.94,5,RED)+put(palmette(),44.3,120.2,.74)
+    # Gold and vermilion torse, the two flagstaffs and the sprays on the
+    # shoulders of the medallion leave small reserves of white paper.
+    for k in (1,-1):
+        spray=line('M13.76 69.6 Q16.4 38 19.8 14',.65)
+        spray+=line('M17.4 35.9 L19.8 16.1',.31,PALE)
+        spray+=put(palmette(),19.84,17.7,.62,7)
+        spray+=p('M14 67.6 Q19.9 72.2 22.7 81.8 Q17.65 74.1 13.4 74.3Z',GREEN,.35)
+        spray+=p('M16.7 85.6 C11.1 86.3 12.25 94.4 19.1 92.6 L15 97.4 '
+                 'Q19.65 97.7 22.6 90.1 Q16.7 92.1 16.7 85.6Z',RED,.54)
+        spray+=line('M14.7 88 Q14.6 91.3 18.5 91.1 L16.95 93.5',.4,GOLD)
+        for n in range(8):
+            t=n/7
+            spray+=put(leaf(0,0,1,0),20+18*t,77+12*t,.87+sin(t*pi)*.21,-65+21*t)
+            spray+=c(19+17*t,78+12*t,.66,GOLD,INK,.21)
+        spray+=p('M31 111 L40 105 L41 112 L34 118Z',BLUE,.4)
+        spray+=line('M31.9 112.7 L39.8 107.1 M32 114.3 L40 108.2',.52,WHITE)
+        b+=g(spray,'translate(89 0) scale(-1 1)' if k<0 else '')
     return g(b+coin_ornaments(),name='Engraved medallion and printer’s cartouche')
 
 def baton_ribbon():
@@ -512,53 +571,58 @@ def numbered(suit,rank):
     if rank==1:
         return {'coins':ace_coin,'cups':ace_cup,'swords':ace_sword,'clubs':ace_club}[suit]()
     if suit in ('coins','cups'):
-        rows={2:[(44.5,39.8),(44.5,96)],3:[(31.6,32.7),(57.6,66),(31.6,100.3)],4:[(28.5,29.5),(60.7,29.5),(28.5,104.5),(60.7,104.5)],5:[(28.3,28.4),(60.8,28.4),(44.5,66.6),(28.3,104.5),(60.8,104.5)],6:[(x,y) for y in (28.6,66.6,104.6) for x in (28.2,60.8)],7:[(28.9,27.5),(60.3,27.5),(44.6,52.5),(28.9,78),(60.3,78),(28.9,105),(60.3,105)]}
-        scale=({2:1.48,3:1.12,4:.91,5:.9,6:.90,7:.86} if suit=='coins' else {2:1.40,3:1.27,4:1.08,5:1.,6:.98,7:.91})[rank]
+        rows={2:[(44.5,39.8),(44.5,96)],3:[(30.9,33.1),(58.1,66.5),(30.9,99.9)],4:[(x,y) for y in (30.1,102.9) for x in (28.9,60.1)],5:[(44.5,66.5)]+[(x,y) for y in (29.7,103.3) for x in (28.9,60.1)],6:[(x,y) for y in (29.7,66.5,103.3) for x in (28.9,60.1)],7:[(29.5,28.4),(59.5,28.4),(44.5,53.3),(29.5,78),(59.5,78),(29.5,104.6),(59.5,104.6)]}
+        scale=({2:1.49,3:1.14,4:.936,5:.926,6:.928,7:.892} if suit=='coins' else {2:1.43,3:1.36,4:1.07,5:1.025,6:1.026,7:.976})[rank]
         if suit=='cups':
+            # In the three the wide cups face inward on a staggered axis.
+            if rank==3: rows[3]=[(31.4,36.8),(57.9,57.4),(31.4,96)]
+            if rank==2: rows[2]=[(44.5,38.2),(44.5,94.4)]
+            if rank==4: rows[4]=[(x,y) for y in (32.8,101.2) for x in (27.4,61.6)]
             # Clear the top rule with every cup finial.
             rows[rank]=[(x,max(y,12.8+17.65*scale)) for x,y in rows[rank]]
         symbol=coin() if suit=='coins' else chalice()
         # The traditional seven of cups is a central cup between the upper pair.
-        if rank==7 and suit=='cups': rows[7]=[(25.8,29.35),(63.1,29.35),(44.5,43.6),(25.8,66.4),(63.1,66.4),(25.8,104.2),(63.1,104.2)]
+        if rank==7 and suit=='cups': rows[7]=[(26.9,30.25),(62.1,30.25),(44.5,43.6),(25.8,66.4),(63.1,66.4),(26.9,103),(62.1,103)]
         # One editable die supplies every impression on this denomination.
         die = '<defs><g id="pip-die">' + symbol + '</g></defs>'
         return die + ''.join(put('<use href="#pip-die"/>',x,y,scale) for x,y in rows[rank])
     if suit=='swords':
-        if rank==2: return put(sword(True),25,66,1.60,0,2.13)+put(sword(True),64,66,1.60,180,2.13)
-        if rank==3: return ''.join(put(sword(True),x,66,1.26,ang,2.13) for x,ang in [(21.1,0),(44.5,180),(66.6,0)])
+        if rank==2: return put(sword(True),26.5,66.5,1.69,0,2.13)+put(sword(True),62.5,66.5,1.69,180,2.13)
+        if rank==3: return ''.join(put(sword(True),x,66.5,1.39,ang,2.14) for x,ang in [(21.1,0),(44.5,180),(66.6,0)])
         cols=2 if rank<=5 else 3
         xs=[22,67] if cols==2 else [21,44.5,68]
-        if rank==4: xs=[24.3,64.7]
+        if rank==4: xs=[26.7,62.3]
         b=''
         for row,y in enumerate([38.7,96.3]):
             for j,x in enumerate(xs):
                 ang = 180 if row else 0
                 if rank == 4:
                     # Four hilts in the corners, with all four tips pointing in.
-                    ang += (-21, 21)[j] * (-1 if row else 1)
-                b+=put(sword(),x,y,1.07,ang,.89 if rank==4 else 1.02)
-        if rank in (5,7): b+=put(sword(),44.5,66.7,.97,-90,.98)
+                    ang += (-23, 23)[j] * (-1 if row else 1)
+                b+=put(sword(),x,y,1.12,ang,.95 if rank==4 else 1.02)
+        if rank in (5,7): b+=put(sword(),44.5,66.5,1.03,-90,1.02)
         return b
     if rank==2:
-        return put(branch('green',True),31.7,66.7,1.47,180,2.12)+put(branch('red',True),58.0,66.7,1.43,0,2.12)
+        return put(branch('green',True),29.9,66.7,1.48,180,2.16)+put(branch('red',True),59.1,66.7,1.48,0,2.16)
     if rank==3:
         return (put(branch('gold',True),44.4,66.4,1.36,-27,2.11)
                 +put(branch('green',True),44.2,66.7,1.38,25,2.1)
                 +put(branch('red'),45.1,68.2,1.36,180,2.1)
                 +baton_ribbon())
     cols=2 if rank<=5 else 3
-    xs=[26.3,62.7] if cols==2 else [22.2,44.5,66.8]
+    xs=[27.2,61.8] if cols==2 else [23.7,44.5,65.3]
     b=''
     for row,y in enumerate((38.8,94.2)):
         for j,x in enumerate(xs):
             red=(row+j)%2==(1 if cols==2 else 0)
+            # Four and five are diagonally opposed, six and seven vertical.
             angle=(0 if red else 180)
             if cols==2:
-                lean = (-21,21)[j]
+                lean = (-22,22)[j]
                 # Four closes like an hourglass. Five opens around the gold
                 # crosswise baton with the thick ends nearest the centre.
                 outward = (row==0) == (rank==4)
                 angle = lean if outward else 180-lean
-            b+=put(branch('red' if red else 'green'),x,y,1.27,angle,.99)
-    if rank in (5,7): b+=put(branch('gold'),44.6,66.2,1.14,90 if rank==5 else -90,1.04)
+            b+=put(branch('red' if red else 'green'),x,y,1.27,angle,.966 if rank==7 else 1.006)
+    if rank in (5,7): b+=put(branch('gold'),44.5,66.5,1.19,90 if rank==5 else -90,1.02)
     return b

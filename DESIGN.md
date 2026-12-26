@@ -101,6 +101,32 @@ panels, never above inputs or text. The small empty-state card fan is stationary
 Card dealing and play animations in a match remain meaningful game feedback.
 They must show the authoritative state promptly and never delay legal actions.
 
+## 3D art direction
+
+**El Perico** is a neighborhood card room in Caracas. A crooked enamel sign,
+an old radio, coffee cups and the tally board suggest a place the regulars
+know. A band of evening light reaches the wall through the shutters.
+Keep the broad ink shadows and grain in the wall prints. Repeat the parakeet
+as a faint stamp in the felt, leaving the four play lanes clear.
+Keep the shutters open to the valley. The wires, rooftops, teleférico
+and mountain ridges sit at different distances so the near edges move
+across the skyline as a player turns. The last warm sunlight catches the
+shutters and the players’ hair. The pendant lights the hands and the felt.
+
+Give the seated players human proportions, rounded features and warm light.
+Shape each face around the eyes, nose, cheeks and jaw. Keep the eyes legible
+in profile and at phone size. Test hats and glasses with the full range of
+head turns. Keep the original Spanish deck and its white paper.
+
+Players breathe and glance down at their own cards on independent schedules.
+Natural blinks are brief and bilateral. A deliberate seña takes priority.
+The caller leans in on Truco and raises, and the listeners turn to the caller
+a beat later. When a card is played, the others glance toward the playing
+hand and follow the card down to the table. These gestures use public events
+and never imply hand strength.
+Manual look takes priority. Keep hands anchored to the fan as shoulders move.
+With reduced motion, keep the players and teleférico still and use the canto captions.
+
 ## Match screen
 
 In 3D, the room fills the entire browser viewport in portrait, landscape, and
@@ -112,12 +138,32 @@ On touchscreens, tap a held card or a control once to choose it. Swipe one
 finger across the table to look around, including from the held cards. Tapping
 the exposed face of a played card or the vira gives a brief close-up of its print.
 
+Riffle the two halves between the dealer's thumbs, square the pack and slide
+it to the player on the left to cut. Draw each card from the bottom, including
+the two private partner passes in a four-player hand and the face-up vira.
+Leave each delivery face down until its owner gathers the three cards.
+Let the forearm turn with the palm while the fingers stay on the paper.
+
 Unplayed cards stay in the player's grip, fanned toward their owner. Looking
 up lowers the wrists while keeping the cards tilted and visibly above the
 felt. The thumbs press the faces and the fingers wrap across the backs.
-Both hands support three cards and move closer for two. The left hand
-holds the last card while the right hand rests. A played card leaves the
-grip and settles on the table.
+Keep the first-person fan steady. Other players carry their cards in the
+style of their chosen model. One peers over a low fan, another rests a
+free hand on the rail. Leave bare upper arm below the cuff so the sleeve
+can move clear of the elbow.
+
+During a play, keep the pinch on the selected paper until release. The free
+edge flexes slightly, then settles flat as its shadow sharpens. Open
+the fingers as the card drops, sound the landing at first contact and let
+it slide to a stop. For pegado, gather both cards before the throw and
+let the top card slide slightly farther.
+
+Leave the last trick in view for the players' reactions. Keep the hand
+result to one side while each player closes any unplayed cards face down,
+pulls the outside cards in with their fingertips and turns the pile over.
+Stagger the reaches. The outgoing dealer uncovers the vira and returns it
+to the stock. Slide the piles to the next dealer, who brings the edges
+flush between both hands before the shuffle.
 
 Frame the held fan in the lower center above the controls. When a card is
 played, close its gap and keep the remaining ranks legible. Hovering shows the
@@ -126,8 +172,10 @@ played cards. Tuck the vira face up under the dealer's deck with enough of
 the card exposed to recognize it. Keep its rank and suit readable in the HUD.
 Align the hand heading, envido value and actions on the same centerline.
 
-The camera briefly turns toward a canto caller, then returns to the table
-so the player can follow the next play. Manual look takes priority throughout.
+On a playable turn, tilt toward the local hand after the last card lands.
+Once the player adjusts the view, leave turn framing under their control.
+The camera briefly turns toward a canto caller, then returns to the previous
+table or hand view. Manual look takes priority throughout.
 Players can turn off canto camera movement in the table menu. Reduced motion
 uses a visual cue for the caller.
 
@@ -138,8 +186,10 @@ reach on a phone.
 Every face of the Spanish deck carries its suit's _pinta_ on both horizontal
 inner borders. Oros has a continuous line, copas has one break, espadas has
 two, and bastos has three. Preserve the breaks on the courts and at the
-smallest displayed hand size. Print the small serif ranks in opposite corners.
-On the 3D table, the ink follows the paper's angle and takes the same light.
+smallest displayed hand size. Print serif ranks in opposite corners, small in
+Classic and taller and bolder on the 3D table. Keep the numbers on the paper
+so they turn and catch the light with the card. Use the same two-way red back
+for every hidden card.
 
 The Classic match retains green felt, the established seat geometry, and its
 viewport-fitting table/hand/action dock. The lobby's ambient cards do not run in
@@ -149,6 +199,30 @@ In Classic, keep deck and vira to the dealer's right, large enough to recognize,
 player badges and played cards. Countdown and turn text must not obscure card
 values. Gameplay cards are opaque; hand labels stay below end-of-game overlays.
 Cards on the table and cards in hand have distinct spaces.
+
+In either mode, identify a new canto with a brief printed banner showing
+the speaker and their words. Use red for Truco, gold for Envido and Flor,
+mint for Quiero and a dark coral outline for No quiero. Pair the colors
+with labels and icons. Keep the wager, remaining time and legal replies
+readable after the banner clears. A new Truco or raise gives a short wooden
+knock through the card effects channel. Honor mute and reduced motion.
+Joining a hand or reconnecting should never replay a call.
+
+A vuelta marks its winning card on the felt once the last card lands.
+Use the next lead only for a completed open vuelta. An emparde or a hidden
+pegado can pass the turn without settling that vuelta. Keep the next play
+available while the card and its ribbon are highlighted.
+
+Give the hand result precedence over a vuelta and the match result precedence
+over both. A hand shows the winning team's total, a breakdown of the stones,
+and the time to the next cut. Leave the middle of the 3D table clear for the
+players to gather their cards. The final score and rematch controls accompany
+the Perico cup. Use the match winner even if the other team took the cards.
+
+Reserve confetti and the sound of stones for a fresh win by the seated player
+or their partner. The room applauds only a match win. Keep outcomes readable
+with reduced motion, with effects muted, or on return to an ended match.
+Never celebrate a departure as a scored hand.
 
 Primary canto replies stay visible. Secondary raises, chat, voice, and history
 can use expandable panels on small screens. Long menus scroll within their own

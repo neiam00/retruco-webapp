@@ -1,3 +1,4 @@
+import { signals } from '#lib/signal-options.js';
 import { eventLabel } from '#lib/game-events.js';
 import type { Card, GameEvent, GameView, Snapshot } from '#lib/protocol.js';
 
@@ -16,14 +17,51 @@ export interface Placement {
   concealed: boolean;
 }
 
+export type TableOutcome =
+  | { type: 'trick'; round: number; seat: number; winner: number; card: Card }
+  | { type: 'result'; winner: number };
+
 export type TableAction =
+  | TableOutcome
+  | { type: 'collect'; dealer: number }
   | { type: 'shuffle'; seat: number }
-  | { type: 'deal'; cutter: number; dealer: number; slots: DealSlot[] }
+  | { type: 'deal'; cutter: number; dealer: number; cut?: number; slots: DealSlot[] }
   | { type: 'play'; seat: number; cards: Placement[] }
   | { type: 'reveal'; cards: Placement[] }
-  | { type: 'canto'; seat: number; clip: 'bid' | 'accept' | 'decline'; label: string }
-  | { type: 'signal'; seat: number; kind: string }
-  | { type: 'result'; winner: number };
+  | {
+      type: 'canto';
+      seat: number;
+      clip: 'bid' | 'accept' | 'decline';
+      label: string;
+      truco: boolean;
+    }
+  | { type: 'signal'; seat: number; kind: string };
+
+export interface TableCue {
+  seat: number;
+  name: string;
+  label: string;
+  tone: 'truco' | 'bid' | 'accept' | 'decline' | 'signal';
+}
+
+export const cueDuration = 1.6;
+
+export function tableCue(
+  action: Extract<TableAction, { type: 'canto' | 'signal' }>,
+  snapshot: Snapshot,
+): TableCue | undefined {
+  const label =
+    action.type === 'canto'
+      ? action.label
+      : signals.find(({ kind }) => kind === action.kind)?.label;
+  if (!label) return;
+  return {
+    seat: action.seat,
+    name: snapshot.seats[action.seat]?.name ?? '',
+    label,
+    tone: action.type === 'signal' ? 'signal' : action.truco ? 'truco' : action.clip,
+  };
+}
 
 export function viewSeat(snapshot: Snapshot) {
   return snapshot.seat < 0 ? snapshot.perspective : snapshot.seat;
@@ -59,7 +97,40 @@ export function dealtFace(snapshot: Snapshot, slot: DealSlot) {
   }
 }
 
-export function visualChanges(previous: Snapshot, next: Snapshot): TableAction[] {
+// The server gives the next lead to the winner of an open vuelta.
+// An emparde forces pegado. Voluntary stacks can pass the lead before
+// the bottom cards are compared, so neither transition proves a win.
+export function tableOutcome(before: GameView, after: GameView): TableOutcome | undefined {
+  if (before.handNumber !== after.handNumber) return;
+  if (before.phase !== after.phase) {
+    if (after.phase === 'match_over') return { type: 'result', winner: after.winner };
+    if (after.phase === 'hand_over') return { type: 'result', winner: after.handWinner };
+    return;
+  }
+  const round = before.round;
+  if (
+    after.phase !== 'playing' ||
+    after.round !== round + 1 ||
+    after.mandatoryStack ||
+    after.pending ||
+    after.seats.length !== after.config.players ||
+    !before.seats.some((p) => !p.plays[round]?.present) ||
+    after.seats.some(
+      (p) => !p.plays[round]?.present || p.plays[round].concealed || p.plays[after.round]?.present,
+    )
+  )
+    return;
+  const leader = after.seats[after.turn];
+  const play = leader?.plays[round];
+  if (!play?.card || play.burned) return;
+  return { type: 'trick', round, seat: leader.seat, winner: leader.team, card: play.card };
+}
+
+export function visualChanges(
+  previous: Snapshot,
+  next: Snapshot,
+  localCut?: number,
+): TableAction[] {
   const before = previous.state;
   const after = next.state;
   if (!before || !after || sceneIdentity(previous) !== sceneIdentity(next)) return [];
@@ -72,6 +143,8 @@ export function visualChanges(previous: Snapshot, next: Snapshot): TableAction[]
     actions.push({
       type: 'deal',
       cutter: before.turn,
+      // Only the player who submitted the cut knows its depth.
+      cut: before.turn === next.seat ? localCut : undefined,
       dealer: after.dealer,
       slots: dealOrder(next.config.players, after.dealer),
     });
@@ -134,7 +207,10 @@ export function visualChanges(previous: Snapshot, next: Snapshot): TableAction[]
           : event.kind === 'decline'
             ? 'decline'
             : 'accept';
-      actions.push({ type: 'canto', seat: event.seat, clip, label });
+      const truco =
+        (event.type === 'call' && event.kind === 'truco') ||
+        (event.type === 'respond' && event.kind === 'raise' && event.canto === 'truco');
+      actions.push({ type: 'canto', seat: event.seat, clip, label, truco });
     }
     if (['play', 'burn', 'stack', 'timeout'].includes(event.type) && due[event.seat].length) {
       const pair = event.type === 'stack' || (before.mandatoryStack && event.type !== 'play');
@@ -149,12 +225,10 @@ export function visualChanges(previous: Snapshot, next: Snapshot): TableAction[]
     if (cards.length) actions.push({ type: 'play', seat, cards });
   }
   if (flips.length) actions.push({ type: 'reveal', cards: flips });
-  if (
-    before.phase !== after.phase &&
-    (after.phase === 'hand_over' || after.phase === 'match_over')
-  ) {
-    actions.push({ type: 'result', winner: after.winner >= 0 ? after.winner : after.handWinner });
-  }
+  const outcome = tableOutcome(before, after);
+  if (outcome) actions.push(outcome);
+  if (outcome?.type === 'result' && after.vira)
+    actions.push({ type: 'collect', dealer: (after.dealer + 1) % next.config.players });
   return actions;
 }
 
