@@ -711,6 +711,7 @@ def room():
 PAPER_UP=Vector((0,-sin(.40),cos(.40)))
 PAPER_FRONT=Vector((0,cos(.40),sin(.40)))
 PAPER_ORIGIN=Vector((0,-372,899))
+FOREARM_ROLL=('Roll1','Roll2','Roll3')
 
 def on_card(x,height,depth):
     return PAPER_ORIGIN+Vector((x,0,0))+PAPER_UP*height+PAPER_FRONT*depth
@@ -771,10 +772,12 @@ def model_hand(side, sign, skin, nail, add_bone):
     # The shafts are canted together, with the smaller fingers set progressively
     # lower in the ulnar border of the palm.
     if left:
-        knuckles=[(108,1,-11),(95,-10,-14),(82,-22,-15),(72,-36,-14)]
-        pips=[(90,23,-9),(70,11,-11),(57,-1,-12),(55,-20,-13)]
-        dips=[(76,37,-6.5),(54,26,-7.0),(40,12,-7.1),(43,-11,-7.1)]
-        tips=[(65,43,-4.6),(43,32,-4.6),(29,18,-4.6),(33,-7,-4.3)]
+        # Leave room between the shafts in the closed grip. A voxel bridge
+        # here would pull a web between the ring and little fingers at rest.
+        knuckles=[(109,3,-11),(95,-9,-14),(82,-23,-15),(72,-39,-14)]
+        pips=[(91,25,-9),(71,15,-11),(56,-1,-12),(54,-24,-13)]
+        dips=[(77,39,-6.5),(55,28,-7.0),(40,12,-7.1),(42,-14,-7.1)]
+        tips=[(65,45,-4.6),(43,32,-4.6),(29,18,-4.6),(33,-7,-4.3)]
         heel=(107,-46,28); palm=(96,-28,0); bridge=(92,-22,-11)
         radial=(Vector((.68,0,0))+PAPER_UP*.74).normalized()
         thumb=[(113,-44,27),(102,-33,23),(81,-15,17),(64,-2,12),(55,4,8.5),(44,7,7.2),(38,7.5,6.3),(35,7,5.6)]
@@ -790,7 +793,7 @@ def model_hand(side, sign, skin, nail, add_bone):
     palm_rows=[
         (180,6,968,39,37),(192,10,919,37,36),(203,14,870,34,33),
         (209,12,840,32,33),(208,-5,826,36,34),(196,-42,831,37,34),
-        (177,-98,833,33,27),(154,-173,837,27,22),(134,-237,842,23,18),
+        (177,-98,834,33,27),(154,-173,841,27,22),(133,-237,847,23,18),
         (121,-274,850,22,16),
         (*on_card(*heel),27,17),(*on_card(*palm),33,18),
         (*on_card(*bridge),33,13)]
@@ -840,7 +843,7 @@ def model_hand(side, sign, skin, nail, add_bone):
 
     hand=merge('Hand sculpture '+side,surfaces)
     for item in surfaces: parts[part].remove(item)
-    hand.data.remesh_voxel_size=.00135
+    hand.data.remesh_voxel_size=.0012
     bpy.ops.object.voxel_remesh()
     def apply(kind,name,**settings):
         mod=hand.modifiers.new(name,kind)
@@ -875,16 +878,28 @@ def model_hand(side, sign, skin, nail, add_bone):
     # shell left by the voxel union before exporting the production mesh.
     surface=bmesh.new()
     surface.from_mesh(hand.data)
-    # Decimation can span the elbow crease with a long triangle. Put short
-    # flexible edges back into the bend before assigning the skin weights.
+    # Reinstate short edges through the elbow bend and the forearm.
+    # Each long triangle would skip a section of the progressive roll.
     for threshold in (.029,.018):
         edges=[e for e in surface.edges if e.calc_length()>threshold and
-               any(v.co.y>-.119 or -.28<v.co.y<-.235 for v in e.verts)]
+               any(v.co.y>-.31 for v in e.verts)]
         if edges:
             bmesh.ops.subdivide_edges(surface,edges=edges,cuts=1,use_grid_fill=True)
-    bend=[v for v in surface.verts if v.co.y>-.137]
-    for _ in range(2):
-        bmesh.ops.smooth_vert(surface,verts=bend,factor=.26,use_axis_x=True,use_axis_y=True,use_axis_z=True)
+    # Long, thin triangles can turn inside out when the forearm rolls.
+    # Even out the triangulation around the axis before weighting it.
+    strip=[f for f in surface.faces if -.300<f.calc_center_median().y<-.038]
+    bmesh.ops.triangulate(surface,faces=strip)
+    strip=[f for f in surface.faces if -.300<f.calc_center_median().y<-.038]
+    edges=[e for e in surface.edges if all(-.300<v.co.y<-.038 for v in e.verts)]
+    bmesh.ops.beautify_fill(surface,faces=strip,edges=edges,method='AREA')
+    bend=[v for v in surface.verts if v.co.y>-.294]
+    for _ in range(3):
+        bmesh.ops.smooth_vert(surface,verts=bend,factor=.32,use_axis_x=True,use_axis_y=True,use_axis_z=True)
+    # Smooth the transition from the oval forearm to the palm. Stop
+    # before the knuckles so the finger valleys remain well defined.
+    heel=[v for v in surface.verts if -.345<v.co.y<-.240]
+    for _ in range(4):
+        bmesh.ops.smooth_vert(surface,verts=heel,factor=.43,use_axis_x=True,use_axis_y=True,use_axis_z=True)
     surface.normal_update()
     surface.to_mesh(hand.data)
     hand.data.update()
@@ -904,13 +919,18 @@ def model_hand(side, sign, skin, nail, add_bone):
         raise ValueError(f'{side} hand has a fused finger, loose shell or opening')
     for face in hand.data.polygons: face.use_smooth=True
     for group in list(hand.vertex_groups): hand.vertex_groups.remove(group)
+    roll=('Forearm',*FOREARM_ROLL)
+    sections=[n+j for n in names for j in ('Base','Curl')]
     groups={name:hand.vertex_groups.new(name=name+'.'+side)
-            for name in ('Arm','Forearm','Hand','Thumb','Fingers',*(n+'Curl' for n in names))}
+            for name in ('Arm',*roll,'Hand','Thumb',*sections)}
     def sided(p):
         return (sign*p.x,p.y,p.z)
     for name in names:
-        pip,dip=(cup_corner(Vector(digits[name][i][:3]))*.001 for i in (3,5))
-        add_bone(name+'Curl.'+side,sided(pip),sided(dip),'Fingers.'+side)
+        # Individual knuckles let the free hand relax off the paper
+        # without dragging all the fingers around one shared pivot.
+        mcp,pip,dip=(cup_corner(Vector(digits[name][i][:3]))*.001 for i in (1,3,5))
+        add_bone(name+'Base.'+side,sided(mcp),sided(pip),'Fingers.'+side)
+        add_bone(name+'Curl.'+side,sided(pip),sided(dip),name+'Base.'+side)
     tree=KDTree(sum(len(centre_lines[n]) for n in digits))
     chain=[]
     for name,points in digits.items():
@@ -927,14 +947,47 @@ def model_hand(side, sign, skin, nail, add_bone):
         # elbow. The upper skin and the turned cuff travel on the same bone.
         upper=ease((v.co.z-.824+v.co.y-.018+.046)/.092)*(1-wrist)
         groups['Arm'].add([v.index],upper,'REPLACE')
-        groups['Forearm'].add([v.index],max(0,1-wrist-upper),'REPLACE')
+        # Let the radius turn gradually from the elbow to the wrist.
+        # Keep the watch and all the skin beneath its strap on one section.
+        along=min(len(FOREARM_ROLL),max(0,(-v.co.y-.044)/.054))
+        section=int(along)
+        weight=max(0,1-wrist-upper)
+        if weight:
+            groups[roll[section]].add([v.index],weight*(1-(along-section)),'REPLACE')
+            if along>section:
+                groups[roll[section+1]].add([v.index],weight*(along-section),'REPLACE')
         groups['Hand'].add([v.index],wrist-finger,'REPLACE')
         if name=='Thumb':
             groups['Thumb'].add([v.index],finger,'REPLACE')
         else:
             curl=ease((t-2.45)/1.1)
-            groups['Fingers'].add([v.index],finger*(1-curl),'REPLACE')
+            groups[name+'Base'].add([v.index],finger*(1-curl),'REPLACE')
             groups[name+'Curl'].add([v.index],finger*curl,'REPLACE')
+    # Blend neighbouring skin weights around the saddle of the thumb
+    # and the finger roots. Preserve the rigid fingertip and nail weights.
+    neighbours=defaultdict(list)
+    for edge in hand.data.edges:
+        i,j=edge.vertices
+        neighbours[i].append(j); neighbours[j].append(i)
+    weights=[{g.group:g.weight for g in v.groups if g.weight>0} for v in hand.data.vertices]
+    roots=[v.index for v in hand.data.vertices if -.370<v.co.y<-.306]
+    for _ in range(4):
+        softened={}
+        for i in roots:
+            w=defaultdict(float)
+            local=neighbours[i]
+            for j in local:
+                for k,value in weights[j].items():
+                    w[k]+=value*.55/len(local)
+            for k,value in weights[i].items(): w[k]+=value*.45
+            softened[i]=w
+        for i,w in softened.items(): weights[i]=w
+    for i in roots:
+        keep=sorted(weights[i].items(),key=lambda item:-item[1])[:4]
+        total=sum(weight for _,weight in keep)
+        for g in list(hand.data.vertices[i].groups):
+            hand.vertex_groups[g.group].add([i],0,'REPLACE')
+        for group,weight in keep: hand.vertex_groups[group].add([i],weight/total,'REPLACE')
     # The dorsal knuckles are warmer than the palm. Carry the cuff shadow
     # onto the upper arm and soften the half-tone between neighbouring digits.
     tone=hand.data.color_attributes.new(name='Pigment',type='BYTE_COLOR',domain='POINT')
@@ -1046,9 +1099,9 @@ def wristwear(base,brass,ink,cream):
     """Fit a watch, bangles or woven cord to the forearm, clear of wrist flexion."""
     global bone_for
     k=1 if base in (0,1) else -1
-    bone_for='Forearm.'+('L' if k==1 else 'R')
-    center=Vector((k*.139,-.222,.840))
-    axis=Vector((-.298*k,-1,.082)).normalized()
+    bone_for=FOREARM_ROLL[-1]+'.'+('L' if k==1 else 'R')
+    center=Vector((k*.138,-.222,.845))
+    axis=Vector((-.318*k,-1,.089)).normalized()
     # Work in the same section plane as the tapered forearm.
     ref=(Vector((k*.68,0,0))+PAPER_UP*.74 if k==1 else Vector((k*.12,0,0))+PAPER_UP*.99)
     u=(ref-axis*ref.dot(axis)).normalized()
@@ -1063,7 +1116,7 @@ def wristwear(base,brass,ink,cream):
         item.data.polygons[0].use_smooth=item.data.polygons[-1].use_smooth=False
     if base==1:
         band('Bridle strap',[(-.011,0),(-.0095,.0025),(.0095,.0025),(.011,0)],ink)
-        normal=(u*.94-v*.34).normalized()
+        normal=(u*.67-v*.74).normalized()
         across=axis.cross(normal)
         face=center+normal*.029
         soften(tube('Watch bezel',face-normal*.005,face,.021,.020,brass,24))
@@ -1676,10 +1729,14 @@ def player():
         add('Pupil.'+side,(k*.055,-.141,1.291),(k*.055,-.141,1.303),'Eye.'+side)
         add('Brow.'+side,(k*.05,-.108,1.332),(k*.065,-.120,1.333),'Head')
         add('Arm.'+side,(k*.162,0,1.04),(k*.214,.018,.824),'Chest')
-        add('Forearm.'+side,(k*.214,.018,.824),(k*.112,-.276,.851),'Arm.'+side)
-        add('Hand.'+side,(k*.112,-.276,.851),(k*.061,-.353,.885),'Forearm.'+side)
+        elbow=(k*.214,.018,.824)
+        wrist=(k*.121,-.274,.850)
+        add('Forearm.'+side,elbow,wrist,'Arm.'+side)
+        for section in FOREARM_ROLL:
+            add(section+'.'+side,elbow,wrist,'Forearm.'+side)
+        add('Hand.'+side,wrist,(k*.061,-.353,.885),'Forearm.'+side)
         add('Grip.'+side,(k*.045,-.372,.899),(k*.045,-.383,.931),'Hand.'+side)
-        add('Thumb.'+side,(k*.082,-.319,.877),(k*.045,-.363,.898),'Hand.'+side)
+        add('Thumb.'+side,(k*.106,-.327,.872),(k*.045,-.363,.898),'Hand.'+side)
         add('Fingers.'+side,(k*.077,-.354,.875),(k*.045,-.382,.900),'Hand.'+side)
     part='Chair'; bone_for=None
     # The bent back rail curves away from the shoulder blades. Turned legs,
@@ -1789,7 +1846,7 @@ def player():
     for name,(a,b,parent) in bones.items():
         bone=arm.edit_bones.new(name); bone.head=a; bone.tail=b
         if parent: bone.parent=arm.edit_bones[parent]
-        if 'Curl.' in name: bone.align_roll(PAPER_FRONT)
+        if 'Curl.' in name or 'Base.' in name: bone.align_roll(PAPER_FRONT)
     bpy.ops.object.mode_set(mode='OBJECT')
     for label,ob in meshes.items():
         if label!='Chair':

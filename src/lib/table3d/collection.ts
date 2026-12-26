@@ -72,9 +72,9 @@ function faceDown(p: Paper, seat: number, index: number): MovingCard {
 function press(p: Paper, side: -1 | 1, span = 0.032, near = 0.023): DeckGrip {
   return {
     x: p.x + side * span,
-    y: p.y + (side === -1 ? 0.015 : 0.0185),
+    y: p.y + (side === -1 ? 0.0177 : 0.022),
     z: p.z + near,
-    pitch: -1.17,
+    pitch: flat,
     roll: -side * 0.48,
     pronation: 1.84,
     weight: 1,
@@ -179,7 +179,8 @@ function sweepGrip(p: Paper, side: -1 | 1, pile: Paper, flip: number) {
   };
   const lifted = blendHand(contact, take, ease(flip, 0, 0.35));
   const turn = ease(flip, 0.53, 0.968);
-  return blendHand(lifted, press(pile, side), turn, 0.031);
+  // Clear the inlaid rail as the forearm rolls across the last card.
+  return blendHand(lifted, press(pile, side), turn, 0.04);
 }
 
 type Gathering = Required<Handling>;

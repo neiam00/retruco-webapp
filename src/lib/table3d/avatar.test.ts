@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { Mesh, Vector3 } from 'three';
+import { Mesh, SkinnedMesh, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { defaultAppearance } from '#lib/appearance.js';
@@ -192,6 +192,63 @@ it.each([1, 2, 3])('keeps empty hands clear of the rail and felt at seat %i', (s
   for (const gap of clearance) {
     expect(gap).toBeGreaterThan(-0.001);
     expect(gap).toBeLessThan(0.01);
+  }
+  avatar.dispose();
+});
+
+it.each([0, 1, 2, 3])('preserves wrist thickness and an open thumb at rest for seat %i', (seat) => {
+  const { avatar, bone } = player(seat);
+  avatar.firstPerson(seat === 0);
+  avatar.update(1 / 60, undefined, 0, emptyHands);
+  avatar.object.updateMatrixWorld(true);
+  for (const side of ['L', 'R']) {
+    const wrist = bone('Hand' + side).getWorldPosition(new Vector3());
+    const axis = wrist
+      .clone()
+      .sub(bone('Forearm' + side).getWorldPosition(new Vector3()))
+      .normalize();
+    let radius = Infinity;
+    const point = new Vector3();
+    const thumb = new Vector3();
+    const index = new Vector3();
+    let thumbs = 0,
+      indices = 0;
+    bone('Arms').traverse((mesh) => {
+      if (!(mesh instanceof SkinnedMesh)) return;
+      const { position, skinIndex } = mesh.geometry.attributes;
+      for (let i = 0; i < position.count; i++) {
+        mesh.getVertexPosition(i, point).applyMatrix4(mesh.matrixWorld);
+        if (mesh.material.name === 'Skin') {
+          point.sub(wrist);
+          const along = point.dot(axis);
+          if (Math.abs(along) < 0.012)
+            radius = Math.min(radius, point.addScaledVector(axis, -along).length());
+        } else if (mesh.material.name === 'Nail') {
+          const digit = mesh.skeleton.bones[skinIndex.getX(i)].name;
+          if (digit === 'Thumb' + side) {
+            thumb.add(point);
+            thumbs++;
+          }
+          if (digit === 'IndexCurl' + side) {
+            index.add(point);
+            indices++;
+          }
+        }
+      }
+    });
+    // Sample the deformed skin around the joint. Even a well-aligned
+    // skeleton can collapse the mesh when the palm turns down.
+    expect.soft(radius, side).toBeGreaterThan(0.012);
+    expect.soft(radius, side).toBeLessThan(0.025);
+    expect(thumbs).toBeGreaterThan(0);
+    expect(indices).toBeGreaterThan(0);
+    thumb.divideScalar(thumbs);
+    index.divideScalar(indices);
+    // In a relaxed hand the thumb sits toward the centre of the table
+    // edge and behind the index finger.
+    const outward = side === 'L' ? 1 : -1;
+    expect.soft(outward * (index.x - thumb.x), side).toBeGreaterThan(0.009);
+    expect.soft(index.z - thumb.z, side).toBeGreaterThan(0.025);
   }
   avatar.dispose();
 });
@@ -408,7 +465,7 @@ it('drags both outside cards with the fingertips and clears the rail through the
     rows: Array.from({ length: 4 }, () => ({ held: [], played, grips })),
   };
   const point = new Vector3();
-  for (const seat of [0, 3]) {
+  for (const seat of [0, 1, 2, 3]) {
     const { avatar, bone } = player(seat);
     avatar.firstPerson(seat === 0);
     const skin: Mesh[] = [];
@@ -432,7 +489,9 @@ it('drags both outside cards with the fingertips and clears the rail through the
       }
       // Test the deformed mesh, including the pads, against the two moving
       // outer sheets while they are still flat on the felt.
-      const dragging = t >= 0.4 && t <= 0.6;
+      // Partners start their sweeps a little later than the two dealers.
+      const sweep = t - (seat === 1 ? 0.37 : seat === 2 ? 0.19 : 0);
+      const dragging = sweep >= 0.4 && sweep <= 0.6;
       const corners = [frame.cards[3 * seat], frame.cards[3 * seat + 2]];
       const contact = [Infinity, Infinity];
       for (const part of skin) {
