@@ -1,3 +1,4 @@
+import { createGuest } from './fixtures/session.js';
 import {
   expect,
   test,
@@ -72,11 +73,7 @@ async function onlineTable(browser: Browser, testInfo: TestInfo, names: string[]
   const close = () => Promise.all(clients.map((client) => client.close()));
   try {
     for (const [seat, name] of names.entries()) {
-      const response = await clients[seat].request.post(`${api}/api/guest`, {
-        headers,
-        data: { name },
-      });
-      await expect(response).toBeOK();
+      await createGuest(clients[seat].request, api, headers, name);
     }
     const created = await clients[0].request.post(`${api}/api/matches`, {
       headers,

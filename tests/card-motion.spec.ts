@@ -1,3 +1,4 @@
+import { prepareSession } from './fixtures/session.js';
 import { expect, test } from '@playwright/test';
 import { expectClearTableCards } from './table-layout.js';
 import { classicTableState } from './fixtures/classic-table.js';
@@ -66,16 +67,7 @@ for (const players of [2, 4]) {
               },
             },
           );
-        let response = await register();
-        // Registration shares a password-work cooldown across these contexts.
-        // Retry only when the server explicitly advertises a wait time.
-        if ([429, 503].includes(response.status()) && response.headers()['retry-after']) {
-          const seconds = Number(response.headers()['retry-after']);
-          expect(seconds).toBeGreaterThan(0);
-          await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
-          response = await register();
-        }
-        expect(response.ok(), `Registration returned ${response.status()}`).toBe(true);
+        await prepareSession(register);
       }
       const api = process.env.TEST_API_ORIGIN ?? 'http://127.0.0.1:8080';
       const headers = { Origin: baseURL! };

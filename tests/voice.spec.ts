@@ -1,3 +1,4 @@
+import { createGuest } from './fixtures/session.js';
 import { expect, test, type Page } from '@playwright/test';
 import { classicTableState } from './fixtures/classic-table.js';
 
@@ -133,9 +134,7 @@ test('the 3D table samples authorized remote audio and quiets when the speaker m
       [speakerContext, 'Voz del avatar'],
       [listenerContext, 'Escucha 3D'],
     ] as const) {
-      expect(
-        (await context.request.post(`${api}/api/guest`, { headers, data: { name } })).ok(),
-      ).toBe(true);
+      await createGuest(context.request, api, headers, name);
     }
     const created = await speakerContext.request.post(`${api}/api/matches`, {
       headers,
@@ -227,11 +226,12 @@ for (const players of [2, 4]) {
           },
           { relayOnly: process.env.VOICE_TEST_RELAY === 'true' },
         );
-        const response = await context.request.post(`${apiOrigin}/api/guest`, {
+        await createGuest(
+          context.request,
+          apiOrigin,
           headers,
-          data: { name: ['Ana voz', 'Beto voz', 'Carla voz', 'Diego voz', 'Eva mira'][index] },
-        });
-        expect(response.ok()).toBe(true);
+          ['Ana voz', 'Beto voz', 'Carla voz', 'Diego voz', 'Eva mira'][index],
+        );
       }
       const created = await contexts[0].request.post(`${apiOrigin}/api/matches`, {
         headers,

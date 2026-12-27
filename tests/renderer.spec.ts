@@ -1,3 +1,4 @@
+import { createGuest } from './fixtures/session.js';
 import { expect, test } from '@playwright/test';
 import type { Snapshot } from '../src/lib/protocol.js';
 import { classicTableState } from './fixtures/classic-table.js';
@@ -107,14 +108,7 @@ for (const players of [2, 4]) {
     try {
       const api = process.env.TEST_API_ORIGIN ?? 'http://127.0.0.1:8080';
       const headers = { Origin: baseURL! };
-      expect(
-        (
-          await context.request.post(`${api}/api/guest`, {
-            headers,
-            data: { name: 'Renderer CPU' },
-          })
-        ).ok(),
-      ).toBe(true);
+      await createGuest(context.request, api, headers, 'Renderer CPU');
       const created = await context.request.post(`${api}/api/matches`, {
         headers,
         data: {

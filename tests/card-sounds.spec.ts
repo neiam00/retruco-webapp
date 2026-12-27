@@ -1,3 +1,4 @@
+import { createGuest } from './fixtures/session.js';
 import { expect, test } from '@playwright/test';
 import type { Snapshot } from '../src/lib/protocol.js';
 import { classicTableState } from './fixtures/classic-table.js';
@@ -52,11 +53,7 @@ test('card effects play through Web Audio and mute independently of voice', asyn
           }
         };
       });
-      const guest = await context.request.post(`${api}/api/guest`, {
-        headers,
-        data: { name: `Sonidos ${index + 1}` },
-      });
-      expect(guest.ok()).toBe(true);
+      await createGuest(context.request, api, headers, `Sonidos ${index + 1}`);
     }
     const created = await contexts[0].request.post(`${api}/api/matches`, {
       headers,

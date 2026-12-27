@@ -1,3 +1,4 @@
+import { createGuest } from './fixtures/session.js';
 import { expect, test } from '@playwright/test';
 import { expectClearResults, expectClearTableCards } from './table-layout.js';
 import { classicTableState } from './fixtures/classic-table.js';
@@ -17,11 +18,7 @@ test('four players surround the central cards and can choose a declaration', asy
     const api = process.env.TEST_API_ORIGIN ?? 'http://127.0.0.1:8080';
     const headers = { Origin: baseURL! };
     for (const [index, context] of contexts.entries()) {
-      const response = await context.request.post(`${api}/api/guest`, {
-        headers,
-        data: { name: ['Ana', 'Beto', 'Carla', 'Diego'][index] },
-      });
-      await expect(response).toBeOK();
+      await createGuest(context.request, api, headers, ['Ana', 'Beto', 'Carla', 'Diego'][index]);
     }
     const created = await contexts[0].request.post(`${api}/api/matches`, {
       headers,

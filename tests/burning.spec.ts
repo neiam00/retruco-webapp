@@ -1,3 +1,4 @@
+import { createGuest } from './fixtures/session.js';
 import { expect, test } from '@playwright/test';
 import type { Snapshot } from '../src/lib/protocol.js';
 import { classicTableState } from './fixtures/classic-table.js';
@@ -21,11 +22,7 @@ test('players choose a concealed burn, keep their other card, and can reconnect'
     const api = process.env.TEST_API_ORIGIN ?? 'http://127.0.0.1:8080';
     const headers = { Origin: baseURL! };
     for (const [index, context] of contexts.entries()) {
-      const guest = await context.request.post(`${api}/api/guest`, {
-        headers,
-        data: { name: `Burn test ${index + 1}` },
-      });
-      expect(guest.ok()).toBe(true);
+      await createGuest(context.request, api, headers, `Burn test ${index + 1}`);
     }
     const created = await contexts[0].request.post(`${api}/api/matches`, {
       headers,

@@ -1,3 +1,4 @@
+import { createGuest } from './fixtures/session.js';
 import { expect, test } from '@playwright/test';
 import { classicTableState } from './fixtures/classic-table.js';
 
@@ -15,14 +16,12 @@ test('players rematch through the live server and resume the same table after le
   const headers = { Origin: baseURL! };
   try {
     for (const [index, context] of contexts.entries()) {
-      expect(
-        (
-          await context.request.post(`${api}/api/guest`, {
-            headers,
-            data: { name: `Rematch ${index} ${crypto.randomUUID().slice(0, 6)}` },
-          })
-        ).ok(),
-      ).toBe(true);
+      await createGuest(
+        context.request,
+        api,
+        headers,
+        `Rematch ${index} ${crypto.randomUUID().slice(0, 6)}`,
+      );
     }
     const created = await contexts[0].request.post(`${api}/api/matches`, {
       headers,

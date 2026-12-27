@@ -1,3 +1,4 @@
+import { createGuest } from './fixtures/session.js';
 import { expect, test } from '@playwright/test';
 import { classicTableState } from './fixtures/classic-table.js';
 
@@ -73,9 +74,7 @@ for (const departure of ['leave', 'disconnect', 'cpu_disconnect', 'cpu_navigate'
         [owner, ownerName],
         [watcher, 'Lobby spectator'],
       ] as const) {
-        expect(
-          (await context.request.post(`${api}/api/guest`, { headers, data: { name } })).ok(),
-        ).toBe(true);
+        await createGuest(context.request, api, headers, name);
       }
       const roomBrowser = await visitor.newPage();
       let listingStreams = 0;

@@ -1,3 +1,4 @@
+import { createGuest } from './fixtures/session.js';
 import { expect, test, type Page } from '@playwright/test';
 
 const api = process.env.TEST_API_ORIGIN ?? 'http://127.0.0.1:8080';
@@ -69,8 +70,7 @@ test('a visitor can save before claiming the last seat and a delayed host save c
       [visitor, 'Visitante vestuario'],
     ] as const) {
       await page.addInitScript(() => localStorage.setItem('retruco.table.mode', '3d'));
-      const response = await page.request.post(`${api}/api/guest`, { headers, data: { name } });
-      expect(response.ok()).toBe(true);
+      await createGuest(page.request, api, headers, name);
     }
     const creation = await host.request.post(`${api}/api/matches`, {
       headers,
