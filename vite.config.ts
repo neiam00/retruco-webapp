@@ -44,6 +44,28 @@ export default defineConfig(({ mode }) => {
   }
 
   return {
+    // Discover the lazy table and shared UI dependencies before serving the
+    // first room. Re-optimizing mid-hand reloads the client and its socket.
+    optimizeDeps: {
+      include: [
+        'three',
+        'three/addons/loaders/GLTFLoader.js',
+        'three/addons/utils/SkeletonUtils.js',
+      ],
+    },
+    ssr: {
+      optimizeDeps: {
+        include: [
+          '@lucide/svelte',
+          'bits-ui',
+          'clsx',
+          'qrcode',
+          '@dicebear/core',
+          'tailwind-merge',
+          'tailwind-variants',
+        ],
+      },
+    },
     define: productionPages
       ? {
           'import.meta.env.VITE_TABLE_3D_DEFAULT': JSON.stringify(
