@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { classicTableState } from './fixtures/classic-table.js';
 
 declare global {
   interface Window {
@@ -196,6 +197,7 @@ for (const players of [2, 4]) {
         browser.newContext({
           viewport: testInfo.project.use.viewport,
           permissions: ['microphone'],
+          storageState: classicTableState,
         }),
       ),
     );
@@ -257,9 +259,9 @@ for (const players of [2, 4]) {
       await first.clock.install();
       await first.goto(`${baseURL}/configuracion`);
       await first.getByRole('radio', { name: /Micrófono abierto/ }).check();
-      await expect(first.getByRole('status')).toHaveText(
-        'Preferencia guardada en este dispositivo.',
-      );
+      await expect(
+        first.getByRole('status').filter({ hasText: 'Preferencia guardada' }),
+      ).toHaveText('Preferencia guardada en este dispositivo.');
       await first.reload();
       await expect(first.getByRole('radio', { name: /Micrófono abierto/ })).toBeChecked();
       for (const page of pages) {
@@ -279,6 +281,7 @@ for (const players of [2, 4]) {
           await page
             .getByRole('combobox', { name: 'Modo de voz', exact: true })
             .selectOption('live');
+          await expect(page.getByRole('button', { name: 'Silenciar micrófono' })).toBeVisible();
         }
       } else {
         await expect(
