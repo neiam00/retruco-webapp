@@ -719,6 +719,47 @@ for (const type of ['play', 'stack', 'burn']) {
   });
 }
 
+test('the last legal envido raise stays reachable after clearing the amount', async ({ page }) => {
+  const snapshot = tableSnapshot(2, 0, false);
+  snapshot.config.target = 12;
+  snapshot.state!.pending = { kind: 'envido', caller: 1, value: 11, previous: 9, terminal: false };
+  const raise = { type: 'respond', kind: 'raise', amount: 1 };
+  snapshot.state!.legal = [
+    { type: 'respond', kind: 'accept' },
+    { type: 'respond', kind: 'decline' },
+    raise,
+  ];
+  const sent: Command[] = [];
+  await showTable(page, snapshot, (command) => sent.push(command));
+  const open = page.getByRole('button', { name: 'Subir / otros', exact: true });
+  await expect(open).toBeVisible();
+  await open.click();
+  const amount = page.getByLabel('Piedras para subir');
+  await expect(amount).toHaveValue('1');
+  await expect(amount).toHaveAttribute('max', '1');
+  await amount.fill('');
+  await page.keyboard.press('Escape');
+  await open.click();
+  await page.locator('[data-action="raise"]').click();
+  await expect.poll(() => sent).toEqual([raise]);
+});
+
+test('a canto prefix cannot be played as a card declaration', async ({ page }) => {
+  const snapshot = tableSnapshot(4, 0, false);
+  snapshot.state!.florValid = true;
+  snapshot.state!.legal = [
+    { type: 'play', card: 1 },
+    { type: 'call', kind: 'truco', declaration: 'con_mi_flor' },
+  ];
+  const sent: Command[] = [];
+  await showTable(page, snapshot, (command) => sent.push(command));
+  await page.getByRole('button', { name: 'Decir…', exact: true }).click();
+  await page.getByRole('button', { name: 'Con mi flor…', exact: true }).click();
+  await page.locator('[data-hand-card="1"]').click();
+  await expect(page.getByRole('alert')).toContainText('declaración');
+  expect(sent).toEqual([]);
+});
+
 test('secondary raises remain reachable and send the selected command', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   const snapshot = tableSnapshot(4, 0, false);

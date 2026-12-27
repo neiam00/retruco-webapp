@@ -147,7 +147,7 @@
   let burnMode = $state(false);
   let cutPoint = $state(20);
   let submittedCut = $state<{ game: number; hand: number; point: number }>();
-  let raise = $state(2);
+  let raise = $state<number | undefined>(2);
   let now = $state(Date.now());
   let offset = $state(0);
   let socket: WebSocket | undefined;
@@ -547,8 +547,7 @@
           ? command === florBlockAction
           : game.pending?.kind === 'privo' ||
             (game.pending?.kind === 'flor' && command.kind === 'decline') ||
-            (command.declaration ?? '') === declaration) &&
-        (command.kind !== 'raise' || command.amount === raise || game?.pending?.kind === 'truco'),
+            (command.declaration ?? '') === declaration),
     ) ?? [],
   );
   let availableActions = $derived(
@@ -568,6 +567,26 @@
   let moreActions = $derived(
     availableActions.filter((command) => !primaryActions.includes(command)),
   );
+  // Keep the dialog reachable even when the previous amount is no longer legal.
+  let raiseAmounts = $derived(
+    game?.pending && game.pending.kind !== 'truco'
+      ? responseActions.flatMap((command) =>
+          command.kind === 'raise' && command.amount ? [command.amount] : [],
+        )
+      : [],
+  );
+  let dialogActions = $derived(
+    moreActions.filter(
+      (command) => !raiseAmounts.length || command.kind !== 'raise' || command.amount === raise,
+    ),
+  );
+
+  function openMoreActions() {
+    if (raiseAmounts.length && !raiseAmounts.includes(raise ?? 0)) {
+      raise = raiseAmounts.includes(2) ? 2 : Math.min(...raiseAmounts);
+    }
+    moreActionsOpen = true;
+  }
 
   let replying = $derived(!!game?.pending && responseActions.length > 0);
   let cardChoice = $derived(burnMode || (stacking && canStack));
@@ -730,6 +749,7 @@
           updateDeckPreload(incoming);
           if (incoming.state?.revision !== snapshot?.state?.revision) {
             clearCardLabel();
+            moreActionsOpen = false;
             bottom = null;
             top = null;
             stackMode = false;
@@ -910,6 +930,20 @@
   }
   function send(command: Command) {
     if (!connected || busy || !socket || (updating && command.type !== 'leave')) return;
+    if (
+      command.declaration &&
+      ['play', 'stack', 'burn'].includes(command.type) &&
+      !game?.legal.some(
+        (legal) =>
+          legal.type === command.type &&
+          legal.declaration === command.declaration &&
+          (legal.card ?? 0) === (command.card ?? 0) &&
+          (legal.top ?? 0) === (command.top ?? 0),
+      )
+    ) {
+      error = 'Cambia la declaración antes de jugar esa carta.';
+      return;
+    }
     error = '';
     busy = true;
     socket.send(
@@ -1678,11 +1712,7 @@
                     </Button>
                   {/each}
                   {#if moreActions.length}
-                    <Button
-                      data-action="more"
-                      variant="outline"
-                      onclick={() => (moreActionsOpen = true)}
-                    >
+                    <Button data-action="more" variant="outline" onclick={openMoreActions}>
                       {#if game.pending}<TrendingUp
                           size={16}
                           aria-hidden="true"
@@ -1702,19 +1732,26 @@
                     </Dialog.Description>
                   </Dialog.Header>
                   <div class="more-cantos">
-                    {#if game.pending && game.pending.caller !== snapshot.seat % 2 && game.pending.kind !== 'truco' && !game.pending.terminal}
+                    {#if raiseAmounts.length}
                       <div class="raise-field">
                         <Label for="raise">Piedras para subir</Label><Input
                           id="raise"
                           type="number"
-                          min={1}
-                          max={snapshot.config.target}
+                          min={Math.min(...raiseAmounts)}
+                          max={Math.max(...raiseAmounts)}
                           bind:value={raise}
                         />
+                        {#if !raiseAmounts.includes(raise ?? 0)}
+                          <p class="field-error" role="alert">
+                            Elige una subida de {Math.min(...raiseAmounts)} a {Math.max(
+                              ...raiseAmounts,
+                            )}.
+                          </p>
+                        {/if}
                       </div>
                     {/if}
 
-                    {#each moreActions as command (actionKey(command))}
+                    {#each dialogActions as command (actionKey(command))}
                       <Button
                         data-action={command.kind}
                         variant={command.kind === 'decline' ? 'outline' : 'default'}
