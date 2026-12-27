@@ -347,7 +347,9 @@ for (const players of [2, 4]) {
     browser,
     baseURL,
   }, testInfo) => {
-    test.setTimeout(180000);
+    // Close scores can require 20+ hands with a real five-second pause
+    // between them. Keep a separate, much shorter deadline on every turn.
+    test.setTimeout(360_000);
     const context = await browser.newContext({ viewport: testInfo.project.use.viewport });
     await observeGame(context);
     const page = await context.newPage();
@@ -387,7 +389,10 @@ for (const players of [2, 4]) {
         }
         await humanMove(page);
         await expect
-          .poll(() => page.evaluate(() => window.cpuGame!.data.state!.revision), { timeout: 12000 })
+          .poll(() => page.evaluate(() => window.cpuGame!.data.state!.revision), {
+            timeout: 12_000,
+            intervals: [50, 100, 250],
+          })
           .toBeGreaterThan(before.revision);
         await expect(
           page.getByRole('region', { name: 'Estado de la CPU' }).getByRole('alert'),
