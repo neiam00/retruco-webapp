@@ -761,6 +761,9 @@ for (const players of [2, 4]) {
     const update = await showTable(page, cutting);
     await expectViewport(page);
     update(dealt);
+    // Sampling thousands of pointer hits during the deal blocks the animation
+    // that positions the vira. Wait until the hand is actually in the dock.
+    await expect(page.locator('.mini-hand img')).toHaveCount(3, { timeout: 10_000 });
     const locateVira = async () => (await visibleCardBounds(page, ['6 de copas'], 9))['6 de copas'];
     await expect.poll(async () => (await locateVira())?.count ?? 0).toBeGreaterThan(12);
     const afterDeal = await locateVira();
@@ -937,6 +940,8 @@ test('reconnect displays the latest board without replaying past 3D cues', async
 test('a short hand clears the felt during the result pause and leaves the next cut playable', async ({
   page,
 }) => {
+  // Advancing the clock renders every WebGL frame, even on software GPUs.
+  test.slow();
   await page.clock.install();
   await page.addInitScript(() => localStorage.setItem('retruco.table.mode', '3d'));
   const table = tableSnapshot(2, 0, false);
