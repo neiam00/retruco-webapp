@@ -124,7 +124,12 @@ The sleeve and hand shading is stored on the player mesh. The renderer adds the 
 weave and projects the card shadows from the overhead lamp.
 
 To rebuild just the room or the character, append `-- room` or `-- player`
-to the Blender command.
+to the Blender command. The room build also runs a Cycles diffuse bake for
+the plaster, shutters, furnishings, floor and ceiling. Rebuild and ship
+`room.glb`, `room-light.webp` and `room-light-small.webp` together. The first
+UV set carries the original prints. The second places the baked light and
+shadows over them. The wardrobe and low quality preset use the smaller map.
+The table, players and cards keep their live lighting.
 
 Development and preview builds default to 3D. The production Pages build on
 `master` defaults to Classic until the mobile release check passes. Set

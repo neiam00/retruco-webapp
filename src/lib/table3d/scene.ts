@@ -1,6 +1,5 @@
 import * as THREE from 'three';
-import { asset } from '$app/paths';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { loadRoom } from './room.js';
 import { defaultAppearance } from '#lib/appearance.js';
 import type { CardSound } from '#lib/card-sounds.js';
 import { cardName } from '#lib/cards.js';
@@ -294,7 +293,7 @@ export class TableScene {
 
   private async load() {
     const [room, avatar, texture] = await Promise.allSettled([
-      new GLTFLoader().loadAsync(asset('table3d/room.glb')),
+      loadRoom(this.lowQuality),
       loadAvatar(),
       loadCardTexture(),
     ]);

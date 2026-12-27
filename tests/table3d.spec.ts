@@ -466,6 +466,22 @@ async function showPortraitFan(page: Page) {
   return { card, commands, poses };
 }
 
+test('an unavailable room lightmap still leaves the 3D hand playable', async ({ page }, {
+  project,
+}) => {
+  const lightmap = '**/table3d/room-light*.webp';
+  const request = page.waitForRequest(lightmap);
+  await page.route(lightmap, (route) => route.abort());
+  const { card, commands, poses } = await showPortraitFan(page);
+  await request;
+  await page.getByRole('button', { name: 'Mirar las cartas' }).click();
+  await expect.poll(() => poses.at(-1)?.pitch ?? 0).toBeLessThan(-55);
+  if (project.use.hasTouch) await page.touchscreen.tap(card.x, card.y);
+  else await page.mouse.click(card.x, card.y);
+  await expect.poll(() => commands).toEqual([{ type: 'play', card: 2, declaration: '' }]);
+  await expect(scene(page)).toBeVisible();
+});
+
 async function showTouchFan(page: Page) {
   await page.clock.install();
   const fan = await showPortraitFan(page);

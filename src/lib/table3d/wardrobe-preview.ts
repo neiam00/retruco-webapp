@@ -1,7 +1,6 @@
-import { asset } from '$app/paths';
 import type { Appearance } from '#lib/appearance.js';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { loadRoom } from './room.js';
 import {
   createAvatar,
   disposeScene,
@@ -50,15 +49,10 @@ export class WardrobePreview {
   }
 
   private async load() {
-    const roomPath = asset('table3d/room.glb');
-    const room = fetch(roomPath, { signal: this.controller.signal }).then(async (response) => {
-      if (!response.ok) throw new Error('Room asset unavailable');
-      return new GLTFLoader().parseAsync(
-        await response.arrayBuffer(),
-        THREE.LoaderUtils.extractUrlBase(roomPath),
-      );
-    });
-    const [loadedRoom, loadedAvatar] = await Promise.allSettled([room, loadAvatar()]);
+    const [loadedRoom, loadedAvatar] = await Promise.allSettled([
+      loadRoom(true, this.controller.signal),
+      loadAvatar(),
+    ]);
     if (loadedRoom.status === 'fulfilled') this.room = loadedRoom.value.scene;
     if (loadedAvatar.status === 'fulfilled') this.asset = loadedAvatar.value;
     if (this.disposed || !this.room || !this.asset) {

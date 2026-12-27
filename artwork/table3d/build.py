@@ -226,8 +226,7 @@ def preview_hand(rig):
 
 def save(name, **texture_settings):
     bpy.ops.export_scene.gltf(filepath=str(STATIC/(name+'.glb')),export_format='GLB',export_animations=True,export_animation_mode='ACTIONS',export_cameras=False,export_lights=False,**texture_settings)
-    # Studio camera and lights remain editable in the .blend. The runtime
-    # owns lighting and camera placement to match the active seat.
+    # Keep the studio camera and the source lights editable in Blender.
     character=name=='player'
     if character:
         rig=bpy.data.objects['PlayerRig']
@@ -249,7 +248,9 @@ def save(name, **texture_settings):
         scene.world.color=(.026,.048,.078)
     scene.render.engine='CYCLES';scene.cycles.samples=24
     scene.render.resolution_percentage=100;scene.render.resolution_x=960;scene.render.resolution_y=720
-    for label,loc,power,color,size in [('Lamp',((-.45,-.65,1.98) if character else (0,0,1.89)),62,(1,.79,.56),.45),('Night fill',(-1.5,-1.3,1.75),45,(.56,.68,.89),1.8),('Rim',(1.4,1.5,2.2),50,(1,.64,.37),1.1)]:
+    # The room already has the lights that generated its bake.
+    studio=[('Lamp',(-.45,-.65,1.98),62,(1,.79,.56),.45),('Night fill',(-1.5,-1.3,1.75),45,(.56,.68,.89),1.8),('Rim',(1.4,1.5,2.2),50,(1,.64,.37),1.1)]
+    for label,loc,power,color,size in studio if character else ():
         bpy.ops.object.light_add(type='AREA',location=loc);light=bpy.context.object;light.name=label
         light.data.energy=power;light.data.color=color;light.data.shape='DISK';light.data.size=size
         light.rotation_euler=(target-light.location).to_track_quat('-Z','Y').to_euler()
@@ -299,21 +300,20 @@ def club(sheets):
     """El Perico. Two screen-printed elevations behind real shutters and shelves."""
     global part
     part='Club'
-    dark=pigment('Cacao','352127',.28)
-    wood=pigment('Cedar','814332',.28)
-    trim=pigment('Sill','b96d3f',.32)
-    teal=pigment('Painted pine','205350',.34)
-    gold=pigment('Bronze','cb873f',.38)
-    paper=pigment('Enamel','e3c899',.43)
-    red=pigment('Radio','aa4231',.39)
+    dark=pigment('Cacao','352127')
+    wood=pigment('Cedar','814332')
+    trim=pigment('Sill','b96d3f')
+    teal=pigment('Painted pine','205350')
+    gold=pigment('Bronze','cb873f')
+    paper=pigment('Enamel','e3c899')
+    red=pigment('Radio','aa4231')
     coffee=pigment('Coffee','24151a')
-    leaf=pigment('Pothos','39765c',.38)
+    leaf=pigment('Pothos','39765c')
     light=pigment('Pilot light','ffc55d',1.8)
     # Every piece of joinery shares one four-strip atlas, including the
     # edges of the cutouts. Map in local plank coordinates before merging.
-    timber=mat('Oiled pine',(.2,.1,.1),rough=.68,glow=.26)
+    timber=mat('Oiled pine',(.2,.1,.1),rough=.68)
     mapped(timber,sheets['Pine'])
-    mapped(timber,sheets['Pine'],'Emission Color')
     stains=(wood,trim,teal,dark)
     grain=Random(273)
     def plank(name,p,size,material,bevel=0):
@@ -336,9 +336,8 @@ def club(sheets):
         return ob
     walls=[]
     for title in ('Perico','Cantina'):
-        wall=mat(title+' wall',(0,0,0))
-        wall.node_tree.nodes.get('Principled BSDF').inputs['Emission Strength'].default_value=.48
-        mapped(wall,sheets[title],'Emission Color')
+        wall=mat(title+' wall',(1,1,1))
+        mapped(wall,sheets[title])
         walls.append(wall)
     # The first object supplies the active UV layer to the joined club.
     table_uv(box('Floor',(0,0,-.03),(6.2,6.2,.05),dark))
@@ -357,9 +356,6 @@ def club(sheets):
             return plank('Joinery',pt(x,y,z),(d,w,h) if side%2 else (w,d,h),m,bevel)
         def pole(x,y,z,r0,r1,h,m):
             return tube('Spindle',pt(x,y,z),pt(x,y,z+h),r0,r1,m,14)
-        def shadow(x,y,z,w,d):
-            points=[pt(x+w*cos(a),y+d*sin(a),z) for a in (j*pi/10 for j in range(20))]
-            mesh('Contact',points,[tuple(range(20))],coffee)
         part='Plaster'
         # Keep the wall print registered around the open reveal.
         for x0,x1,z0,z1 in [(-3,.8,0,3),(2.26,3,0,3),(.8,2.26,0,.823),(.8,2.26,2.065,3)]:
@@ -372,8 +368,7 @@ def club(sheets):
             board(0,2.956,z,6,.088,w,m)
         board(2.92,2.92,1.5,.17,.17,3,dark)
         board(2.823,2.83,1.5,.024,.021,3,trim)
-        # Slatted shutters with two depths. The rail casts a long printed
-        # shadow on the plaster, even with WebGL shadow maps disabled.
+        # The raised shutter blades cast separate shadows into the recesses.
         for x in (.80,2.26):
             board(x,3.101,1.44,.08,.25,1.32,wood)
             board(x,2.952,1.44,.086,.105,1.32,dark)
@@ -399,7 +394,6 @@ def club(sheets):
                 tube('Brass screw',pt(x+dx,2.744,z),pt(x+dx,2.767,z),.009,.011,gold,8)
         # Mismatched pots. The leaves extend in front of the casement.
         x=1.98 if side%2 else 1.08
-        shadow(x-.011,2.831,.875,.097,.066)
         pole(x,2.799,.876,.066,.091,.137,wood)
         pole(x,2.799,.989,.099,.102,.043,trim)
         pole(x,2.799,1.032,.092,.092,.003,coffee)
@@ -429,7 +423,6 @@ def club(sheets):
             tube('Brace',pt(x,2.64,.667),pt(x,2.96,.376),.033,.033,wood,5)
         if not side%2:
             # Shift the radio to the end of the shelf to clear the sign.
-            shadow(-2.08,2.767,.722,.356,.159)
             first=len(parts[part])
             board(-1.86,2.756,.907,.646,.259,.364,wood,.052)
             board(-1.86,2.621,.908,.596,.025,.303,paper,.008)
@@ -451,12 +444,10 @@ def club(sheets):
             for ob in parts[part][first:]:
                 ob.location=pt(-.225,0,0)
         else:
-            shadow(-1.811,2.772,.722,.274,.152)
             for j in range(4):
                 board(-1.797,2.772,.755+j*.054,.45-j*.027,.286,.050,wood if j%2 else teal)
                 board(-1.797,2.622,.755+j*.054,.36,.012,.032,paper)
         for x in (-1.258,-.94):
-            shadow(x-.01,2.765,.722,.133,.109)
             pole(x,2.746,.722,.066,.114,.017,paper)
             pole(x,2.746,.739,.039,.039,.012,teal)
             profile=[(.038,.75),(.05,.758),(.059,.78),(.065,.814),(.066,.823),
@@ -700,6 +691,9 @@ def room():
             group.animation_data.action.name=label+'Crossing'
     bpy.context.scene.frame_end=1537
     bpy.context.scene.frame_set(441)
+    sys.path.insert(0,str(SRC))
+    from room_light import bake_room
+    bake_room(STATIC)
     # Keep the lossless swatches packed in Blender. Opaque room textures can
     # travel as JPEGs inside the GLB without another browser request.
     save('room',export_image_format='JPEG',export_image_quality=80)
