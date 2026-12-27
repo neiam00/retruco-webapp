@@ -1,4 +1,7 @@
 import { expect, test } from '@playwright/test';
+import { classicTableState } from './fixtures/classic-table.js';
+
+test.use({ storageState: classicTableState });
 
 test('public browsing, spectator switching, account history and private code joining work together', async ({
   browser,
@@ -100,10 +103,10 @@ test('public browsing, spectator switching, account history and private code joi
     await expect(guest.getByRole('article').filter({ hasText: `Mesa de ${username}` })).toHaveCount(
       0,
     );
-    await guest
-      .getByLabel('Código de la mesa', { exact: true })
-      .pressSequentially(privateCode.replace('-', '').toLowerCase());
-    await expect(guest.getByLabel('Código de la mesa', { exact: true })).toHaveValue(privateCode);
+    const invitation = guest.getByLabel('Código de la mesa', { exact: true });
+    await expect(invitation).toBeEnabled();
+    await invitation.pressSequentially(privateCode.replace('-', '').toLowerCase());
+    await expect(invitation).toHaveValue(privateCode);
     await guest.locator('.join-form').getByRole('button', { name: 'Entrar', exact: true }).click();
     await expect(guest).toHaveURL(new RegExp(`/mesa/${privateCode}$`));
     await guest.getByRole('button', { name: 'Elegir puesto 2, equipo 2' }).click();

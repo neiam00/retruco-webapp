@@ -86,6 +86,21 @@ test('a table retries session lookup without prompting a signed-in player to bec
   await expect(page.locator('#table-name')).toBeEnabled();
 });
 
+test('a settings session outage does not replace an account with a guest', async ({ page }) => {
+  const requests = await mockForms(page);
+  await page.route('**/api/session', (route) => route.fulfill({ status: 503, body: '' }), {
+    times: 1,
+  });
+  await page.goto('/configuracion');
+  const retry = page.getByRole('button', { name: 'Reintentar sesión' });
+  await expect(retry).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Mi personaje' })).toBeDisabled();
+  await expect(page.getByRole('radio', { name: /Micrófono abierto/ })).toBeEnabled();
+  await retry.click();
+  await expect(page.getByLabel('Tu nombre en la mesa')).toBeEnabled();
+  expect(requests).toEqual([]);
+});
+
 test('missing names and malformed codes stay beside their inputs and clear while typing', async ({
   page,
 }) => {

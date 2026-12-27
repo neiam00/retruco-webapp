@@ -20,6 +20,7 @@
   let notice = $state('');
   let ready = $state(false);
   let wardrobeReady = $state(false);
+  let sessionFailed = $state(false);
   let user = $state<User | null>(null);
   let name = $state('');
   let nameError = $state('');
@@ -49,11 +50,18 @@
     mode = loadVoiceMode();
     cardsMuted = loadCardSoundsMuted();
     ready = true;
-    void api<User | null>('/session')
-      .then((session) => (user = session))
-      .catch(() => {})
-      .finally(() => (wardrobeReady = true));
+    void loadSession();
   });
+
+  async function loadSession() {
+    sessionFailed = false;
+    try {
+      user = await api<User | null>('/session');
+      wardrobeReady = true;
+    } catch {
+      sessionFailed = true;
+    }
+  }
 
   async function prepareWardrobe() {
     if (user) return true;
@@ -102,7 +110,10 @@
   <h1>Configuración</h1>
   <fieldset>
     <legend>Apariencia</legend>
-    {#if wardrobeReady && !user}
+    {#if sessionFailed}
+      <p role="alert">No pudimos comprobar tu sesión.</p>
+      <Button variant="outline" onclick={loadSession}>Reintentar sesión</Button>
+    {:else if wardrobeReady && !user}
       <div class="field">
         <Label for="settings-guest-name">Tu nombre en la mesa</Label>
         <Input
