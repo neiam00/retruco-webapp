@@ -17,9 +17,22 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
     headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  const value = await response.json();
+  let value: unknown;
+  try {
+    value = await response.json();
+  } catch {
+    // Proxies may return plain text or HTML. Preserve the HTTP status so
+    // reconnect and form handling can still distinguish failed requests.
+    if (response.ok) throw new Error('No se pudo leer la respuesta del servidor.');
+  }
   if (!response.ok) {
-    throw new ApiError(value.error ?? 'No se pudo conectar. Inténtalo de nuevo.', response.status);
+    const message = value && typeof value === 'object' && 'error' in value ? value.error : null;
+    throw new ApiError(
+      typeof message === 'string' && message.trim()
+        ? message
+        : 'No se pudo conectar. Inténtalo de nuevo.',
+      response.status,
+    );
   }
   return value as T;
 }
