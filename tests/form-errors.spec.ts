@@ -51,6 +51,41 @@ async function expectFieldError(page: Page, input: Locator, message: string) {
   await expect(error).toBeInViewport();
 }
 
+test('a failed session check offers a retry before creating another identity', async ({ page }) => {
+  const requests = await mockForms(page);
+  await page.route(
+    '**/api/session',
+    (route) => route.fulfill({ status: 503, json: { error: 'Servicio no disponible.' } }),
+    { times: 1 },
+  );
+  await page.goto('/');
+  const retry = page.getByRole('button', { name: 'Reintentar sesión' });
+  await expect(retry).toBeVisible();
+  await expect(page.getByLabel('Tu nombre en la mesa')).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Crea una cuenta' })).toBeDisabled();
+  await retry.click();
+  await expect(page.getByLabel('Tu nombre en la mesa')).toBeEnabled();
+  await expect(retry).toHaveCount(0);
+  expect(requests).toEqual([]);
+});
+
+test('a table retries session lookup without prompting a signed-in player to become a guest', async ({
+  page,
+}) => {
+  await mockForms(page);
+  await page.route(
+    '**/api/session',
+    (route) => route.fulfill({ status: 502, body: 'Bad Gateway' }),
+    { times: 1 },
+  );
+  await page.goto('/mesa/ABCD-1234');
+  const retry = page.getByRole('button', { name: 'Reintentar sesión' });
+  await expect(retry).toBeVisible();
+  await expect(page.locator('#table-name')).toHaveCount(0);
+  await retry.click();
+  await expect(page.locator('#table-name')).toBeEnabled();
+});
+
 test('missing names and malformed codes stay beside their inputs and clear while typing', async ({
   page,
 }) => {

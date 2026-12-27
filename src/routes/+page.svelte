@@ -90,6 +90,7 @@
   }
   let loading = $state(true);
   let ready = $state(false);
+  let sessionFailed = $state(false);
   let busy = $state(false);
   let error = $state('');
   let fieldErrors = $state<Record<string, string>>({});
@@ -123,14 +124,19 @@
     await listingFeed?.refresh();
     if (focusOnError && listError) await focusField('table-list-error');
   }
+  async function loadSession() {
+    sessionFailed = false;
+    try {
+      user = await api<User | null>('/session');
+      ready = true;
+      if (user) void loadResumable();
+    } catch {
+      sessionFailed = true;
+    }
+  }
+
   onMount(() => {
-    ready = true;
-    void api<User | null>('/session')
-      .then((value) => {
-        user = value;
-        if (value) void loadResumable();
-      })
-      .catch(() => {});
+    void loadSession();
     listingFeed = new LobbyFeed(
       (latest) => {
         tables = latest;
@@ -176,6 +182,7 @@
   }
 
   async function act(work: () => Promise<void>, context: 'page' | 'auth' = 'page') {
+    if (!ready || busy) return;
     busy = true;
     error = '';
     authError = '';
@@ -299,7 +306,9 @@
   }
   function showHistory() {
     void act(async () => {
+      const identity = user?.id;
       const [entries] = await Promise.all([api<HistoryEntry[]>('/history'), loadStatistics()]);
+      if (!identity || identity !== user?.id) return;
       history = entries;
       historyOpen = true;
     });
@@ -369,7 +378,13 @@
         <PlayerAvatar name={user.name} size={32} />
         <span class="username">{user.name}</span>
         {#if user.registered}
-          <Button variant="ghost" size="icon" aria-label="Mi historial" onclick={showHistory}>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Mi historial"
+            disabled={busy}
+            onclick={showHistory}
+          >
             <History />
           </Button>
         {/if}
@@ -378,6 +393,7 @@
           variant="ghost"
           size="icon"
           aria-label="Cerrar sesión"
+          disabled={busy}
           onclick={() =>
             act(async () => {
               await api('/logout', {});
@@ -386,6 +402,8 @@
               resumeError = '';
               statistics = null;
               history = [];
+              historyOpen = false;
+              statisticsError = '';
             })}
         >
           <LogOut />
@@ -393,6 +411,7 @@
       {:else}
         <Button
           variant="outline"
+          disabled={!ready || busy}
           onclick={() => {
             register = false;
             resetAuthErrors();
@@ -404,6 +423,13 @@
       {/if}
     </nav>
   </header>
+
+  {#if sessionFailed}
+    <div class="error mb-5" role="alert">
+      No pudimos comprobar tu sesión.
+      <Button variant="outline" onclick={loadSession}>Reintentar sesión</Button>
+    </div>
+  {/if}
 
   {#if error && !authOpen}
     {#key error}
@@ -640,6 +666,7 @@
         <p class="account-note">
           <Button
             variant="link"
+            disabled={!ready || busy}
             onclick={() => {
               register = true;
               resetAuthErrors();
@@ -756,13 +783,13 @@
                 <Button
                   variant="ghost"
                   aria-label={`Mirar mesa de ${table.host}`}
-                  disabled={busy}
+                  disabled={!ready || busy}
                   onclick={() => join(table.code)}
                 >
                   <Eye />
                 </Button><Button
                   variant="outline"
-                  disabled={busy || table.started}
+                  disabled={!ready || busy || table.started}
                   onclick={() => join(table.code)}
                 >
                   {table.started ? 'En juego' : 'Sentarme'}

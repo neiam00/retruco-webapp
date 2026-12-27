@@ -837,6 +837,19 @@
       if (active()) connected = false;
     };
   }
+  async function loadSession() {
+    error = '';
+    try {
+      const value = await api<User | null>('/session');
+      if (disposed) return;
+      user = value;
+      ready = true;
+      if (user) connect();
+    } catch {
+      if (!disposed) error = 'No pudimos comprobar tu sesión.';
+    }
+  }
+
   onMount(() => {
     cardLabelsEnabled = loadCardLabels();
     tableMode = readTableMode();
@@ -846,18 +859,7 @@
     const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
     const stopMotion = () => cardMotion.cancel();
     motionPreference.addEventListener('change', stopMotion);
-    void api<User | null>('/session')
-      .then((value) => {
-        if (disposed) return;
-        user = value;
-        ready = true;
-        if (user) connect();
-      })
-      .catch((e) => {
-        if (disposed) return;
-        error = e.message;
-        ready = true;
-      });
+    void loadSession();
     const timer = setInterval(() => (now = Date.now()), 250);
     return () => {
       disposed = true;
@@ -1235,6 +1237,8 @@
         {error}
         {#if updateRequired}
           <Button onclick={() => window.location.reload()}>Actualizar juego</Button>
+        {:else if !ready}
+          <Button variant="outline" onclick={loadSession}>Reintentar sesión</Button>
         {/if}
       </div>
     {/key}
