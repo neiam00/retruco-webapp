@@ -60,7 +60,24 @@ export default defineConfig(({ mode }) => {
     plugins: [
       tailwindcss(),
       sveltekit({
-        adapter: adapter(),
+        adapter: adapter({
+          // Group versioned decks and CPU releases so new files do not consume
+          // the Pages route budget or displace prerendered pages.
+          routes: {
+            exclude: [
+              '<build>',
+              '<prerendered>',
+              '/cards/*',
+              '/cpu/*',
+              '/cpu-evaluation/*',
+              '/licenses/*',
+              '/table3d/*',
+              '/favicon.svg',
+              '/og-image.png',
+              '/og-image.LICENSE.md',
+            ],
+          },
+        }),
         csp: {
           mode: 'auto',
           directives: {
