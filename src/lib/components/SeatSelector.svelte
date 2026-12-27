@@ -21,7 +21,7 @@
       <section class="team" aria-label={`Equipo ${team + 1}`}>
         <h3>Equipo {team + 1}</h3>
         {#each Array.from({ length: snapshot.config.players }, (_, seat) => seat).filter((seat) => seat % 2 === team) as seat (seat)}
-          {@const player = snapshot.seats[seat]}
+          {const player = $derived(snapshot.seats[seat])}
           <div class="seat">
             <div>
               <strong>{player?.id ? player.name : 'Puesto libre'}</strong>

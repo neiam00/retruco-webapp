@@ -114,7 +114,7 @@
   {/if}
   <div class="scoreboard" aria-label="Marcador">
     {#each [0, 1] as team (team)}
-      {@const score = game?.scores[team] ?? 0}
+      {const score = $derived(game?.scores[team] ?? 0)}
       {#if team === 1}<span class="score-target">A {snapshot.config.target}</span>{/if}
       <div
         class={{

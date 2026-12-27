@@ -10,8 +10,8 @@
 
 <div class={['burst', { grand }]} aria-hidden="true">
   {#each Array.from({ length: grand ? 72 : 26 }, (_, i) => i) as i (i)}
-    {@const side = i % 2 ? -1 : 1}
-    {@const distance = variation(i)}
+    {const side = $derived(i % 2 ? -1 : 1)}
+    {const distance = $derived(variation(i))}
     <i
       class={{ star: i % 5 === 0 }}
       style:--ink={ink[(i + Math.floor(i / 5)) % ink.length]}
