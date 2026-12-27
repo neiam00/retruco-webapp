@@ -22,7 +22,8 @@ async function choose3D(page: Page) {
 }
 
 async function expectScene(page: Page) {
-  await expect(scene(page)).toHaveAttribute('aria-hidden', 'false');
+  // A live table can initialize three WebGL scenes at once on a single GPU.
+  await expect(scene(page)).toHaveAttribute('aria-hidden', 'false', { timeout: 15_000 });
   const { width, height } = page.viewportSize()!;
   expect(await scene(page).locator('canvas').boundingBox()).toEqual({ x: 0, y: 0, width, height });
 }
