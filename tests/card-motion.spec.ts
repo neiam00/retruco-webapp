@@ -205,10 +205,18 @@ for (const players of [2, 4]) {
         if (await pegado.isVisible()) await pegado.click();
         await stackPage.locator('.hand-card:not(:disabled)').first().press('Enter');
         await stackPage.locator('.hand-card:not(:disabled)').last().press('Enter');
+        const beforeStack = await stackPage.evaluate(() => window.cardFlights.length);
         await stackPage.getByRole('button', { name: 'Jugar las dos', exact: true }).click();
         await expect(stackPage.locator('.played-card')).toHaveCount(4);
-        const lastFlights = await stackPage.evaluate(() => window.cardFlights.slice(-2));
-        expect(lastFlights).toHaveLength(2);
+        // The play is visible before both images finish decoding in WebKit.
+        // Count only new flights, even when this player also made the first play.
+        await expect
+          .poll(() => stackPage.evaluate(() => window.cardFlights.length))
+          .toBe(beforeStack + 2);
+        const lastFlights = await stackPage.evaluate(
+          (start) => window.cardFlights.slice(start),
+          beforeStack,
+        );
         expect(
           lastFlights.filter((flight) => /\/card_back-[a-f0-9]+\.webp$/.test(flight.source)),
         ).toHaveLength(1);
