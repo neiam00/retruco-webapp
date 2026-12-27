@@ -740,7 +740,7 @@ test('the last legal envido raise stays reachable after clearing the amount', as
   await amount.fill('');
   await page.keyboard.press('Escape');
   await open.click();
-  await page.locator('[data-action="raise"]').click();
+  await page.getByRole('button', { name: 'Quiero y 1 piedra más', exact: true }).click();
   await expect.poll(() => sent).toEqual([raise]);
 });
 

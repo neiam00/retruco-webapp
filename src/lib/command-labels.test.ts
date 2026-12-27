@@ -26,6 +26,12 @@ describe('manual canto declarations', () => {
     expect(commandLabel({ type: 'respond', kind: 'decline' }, kind)).toBe('No quiero');
   });
 
+  it('labels a single remaining envido point in the singular', () => {
+    expect(commandLabel({ type: 'respond', kind: 'raise', amount: 1 }, 'envido')).toBe(
+      'Quiero y 1 piedra más',
+    );
+  });
+
   it('distinguishes a truco declaration from a qualified flor raise', () => {
     expect(commandLabel({ type: 'call', kind: 'truco', declaration: 'con_mi_flor' })).toBe(
       'Con mi flor, truco',

@@ -76,6 +76,7 @@ function actionLabel(command: Command, pendingKind?: string) {
   if (command.kind === 'falta') return `${acceptance} y envido la falta`;
   if (command.kind === 'raise' && pendingKind === 'truco')
     return `Quiero y ${({ 6: 'retruco', 9: 'vale 9', 100: 'vale partida' } as Record<number, string>)[command.amount ?? 0]}`;
+  if (command.kind === 'raise' && command.amount === 1) return `${acceptance} y 1 piedra más`;
   if (command.kind === 'raise')
     return `${acceptance} y ${command.amount === 2 ? 'envido' : `${command.amount} piedras más`}`;
   return command.type;
