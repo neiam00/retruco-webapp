@@ -1,4 +1,7 @@
 import { expect, test } from '@playwright/test';
+import { classicTableState } from './fixtures/classic-table.js';
+
+test.use({ storageState: classicTableState });
 
 test('the room browser recovers when the live-list endpoint is temporarily unavailable', async ({
   page,

@@ -67,9 +67,12 @@ for (const players of [2, 4]) {
             },
           );
         let response = await register();
-        if (response.status() === 429) {
-          // Respect the real server's account-creation limit across projects.
-          await new Promise((resolve) => setTimeout(resolve, 60_000));
+        // Registration shares a password-work cooldown across these contexts.
+        // Retry only when the server explicitly advertises a wait time.
+        if ([429, 503].includes(response.status()) && response.headers()['retry-after']) {
+          const seconds = Number(response.headers()['retry-after']);
+          expect(seconds).toBeGreaterThan(0);
+          await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
           response = await register();
         }
         expect(response.ok(), `Registration returned ${response.status()}`).toBe(true);

@@ -172,7 +172,11 @@ test('two guests can play, chat, reconnect and forfeit a private match', async (
       .getByRole('dialog')
       .getByRole('button', { name: 'A ley, envido', exact: true })
       .click();
-    await responder.getByRole('button', { name: 'Sin ley, quiero', exact: true }).click();
+    // The randomly dealt responder may hold an ordinary flor.
+    const accept = responder.getByRole('button', { name: /^(Sin|Con) ley, quiero$/ });
+    await expect(accept).toBeVisible();
+    const reply = await accept.innerText();
+    await accept.click();
     await expect(first.getByLabel('Valores de envido')).not.toBeVisible();
     await caller.getByRole('button', { name: 'Truco', exact: true }).click();
     const history = first.getByRole('region', {
@@ -190,7 +194,7 @@ test('two guests can play, chat, reconnect and forfeit a private match', async (
       `${callingTeam === 1 ? 'Nosotros' : 'Ellos'} A ley, envido`,
     );
     await expect(firstHandHistory.getByRole('listitem', { includeHidden: true }).nth(1)).toHaveText(
-      `${callingTeam === 1 ? 'Ellos' : 'Nosotros'} Sin ley, quiero`,
+      `${callingTeam === 1 ? 'Ellos' : 'Nosotros'} ${reply}`,
     );
     await expect(firstHandHistory.getByRole('listitem', { includeHidden: true }).nth(2)).toHaveText(
       `${callingTeam === 1 ? 'Nosotros' : 'Ellos'} Truco`,
@@ -361,11 +365,11 @@ test('two guests can play, chat, reconnect and forfeit a private match', async (
         includeHidden: true,
       }),
     ).toContainText('Truco');
-    await expect(firstHandHistory).toContainText('Sin ley, quiero');
+    await expect(firstHandHistory).toContainText(reply);
     await second.reload();
     await expect(
       second.getByRole('region', { name: 'Cantos de la mano 1', exact: true, includeHidden: true }),
-    ).toContainText('Sin ley, quiero');
+    ).toContainText(reply);
     await expect(
       second.getByRole('region', { name: 'Cantos de la mano 2', exact: true, includeHidden: true }),
     ).toContainText('Truco');

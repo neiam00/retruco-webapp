@@ -2,8 +2,9 @@ import { expect, test } from '@playwright/test';
 
 test('metadata, discovery files and socket policy follow the deployment origin', async ({
   request,
+  baseURL,
 }) => {
-  const target = process.env.TEST_SITE_URL || 'http://127.0.0.1:5173';
+  const target = process.env.TEST_SITE_URL || baseURL!;
   const port = new URL(target).port;
   for (const hostname of ['cards-one.localhost', 'cards-two.localhost']) {
     const host = `${hostname}${port ? `:${port}` : ''}`;
