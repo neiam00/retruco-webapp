@@ -1,45 +1,91 @@
 import { DEAL_DURATION_MS, DEAL_INTERVAL_MS, PLAY_DURATION_MS } from './card-timing.js';
 import applauseURL from './effects/aplausos.mp3?url';
+import tableURL from './effects/mesa.mp3?url';
+import { takes } from './effects/mesa.js';
+import { fallbackSound } from './effects/fallback.js';
 import type { Snapshot } from './protocol.js';
+import { DEFAULT_CARD_VOLUME } from './sound-settings.js';
+import { dealOrder, playSound, sceneIdentity, viewSeat } from './table3d/presentation.js';
 
 export type WinSound = 'vuelta' | 'mano' | 'partida';
-export type CardSound = WinSound | 'deal' | 'play' | 'riffle' | 'cut' | 'knock';
+export type CardSound = keyof typeof takes;
 
-/** Local effects only; voice chat owns a separate audio connection. */
+// Never queue an event behind a download. During the first gesture or if
+// the connection fails, use the small local effects for the same action.
+async function decode(context: AudioContext, url: string) {
+  try {
+    const response = await fetch(url);
+    if (response.ok) return await context.decodeAudioData(await response.arrayBuffer());
+  } catch {
+    // Effects are optional, including on browsers without an MP3 decoder.
+  }
+}
+
+/** Local effects only. Voice chat owns a separate audio connection. */
 export class CardSounds {
   private context?: AudioContext;
+  private output?: GainNode;
+  private left?: StereoPannerNode;
+  private right?: StereoPannerNode;
+  private volume = DEFAULT_CARD_VOLUME;
   private buffers = new Map<CardSound, AudioBuffer>();
   private sources = new Set<AudioBufferSourceNode>();
+  private lastTake = new Map<CardSound, number>();
   private muted = false;
   private closed = false;
   private dealEnds = 0;
+  private scoreAfter = 0;
   private applause?: AudioBuffer;
-  private loading = false;
+  private table?: AudioBuffer;
+  private loading?: Promise<void>;
+  private generation = 0;
 
   /** Call directly from a pointer or keyboard gesture to respect autoplay rules. */
   unlock() {
     if (this.muted || this.closed) return;
     try {
-      this.context ??= new AudioContext({ latencyHint: 'interactive' });
-      if (!this.loading) {
-        this.loading = true;
-        const context = this.context;
-        // Decode once after an actual gesture. A late download must never
-        // start a cheer during a different hand or after a mute.
-        void fetch(applauseURL)
-          .then((response) => response.arrayBuffer())
-          .then((bytes) => context.decodeAudioData(bytes))
-          .then((buffer) => {
-            if (!this.closed) this.applause = buffer;
-          })
-          .catch(() => {
-            /* Local score stones still work offline. */
-          });
+      if (!this.context) {
+        const context = new AudioContext({ latencyHint: 'interactive' });
+        const output = context.createGain();
+        output.gain.value = this.gain;
+        output.connect(context.destination);
+        this.context = context;
+        this.output = output;
+        this.loading = decode(context, tableURL).then((buffer) => {
+          if (!this.closed) this.table = buffer;
+          if (buffer) this.buffers.clear();
+        });
+        void decode(context, applauseURL).then((buffer) => {
+          if (!this.closed) this.applause = buffer;
+        });
       }
-      if (this.context.state !== 'running') void this.context.resume().catch(() => {});
+      if (this.context.state !== 'running') return this.context.resume().catch(() => {});
     } catch {
       // Unsupported or blocked audio must never interrupt the game.
     }
+  }
+
+  private get gain() {
+    return (this.volume / DEFAULT_CARD_VOLUME) ** 1.5;
+  }
+
+  setVolume(volume: number) {
+    this.volume = volume;
+    if (this.output)
+      this.output.gain.setTargetAtTime(this.gain, this.output.context.currentTime, 0.012);
+  }
+
+  // Only a deliberate settings preview can wait for the real recordings.
+  async preview() {
+    this.stop();
+    const generation = this.generation;
+    await this.unlock();
+    await this.loading;
+    if (generation !== this.generation || !this.audible()) return;
+    const now = this.context!.currentTime;
+    this.play('riffle', now);
+    this.play('play', now + 0.51);
+    this.play('knock', now + 0.91);
   }
 
   setMuted(muted: boolean) {
@@ -48,191 +94,159 @@ export class CardSounds {
   }
 
   stop() {
+    this.generation++;
     for (const source of this.sources) {
       source.stop();
       source.disconnect();
     }
     this.sources.clear();
     this.dealEnds = 0;
+    this.scoreAfter = 0;
   }
 
   close() {
     this.closed = true;
     this.stop();
     this.buffers.clear();
-    this.applause = undefined;
+    this.table = this.applause = undefined;
     void this.context?.close().catch(() => {});
   }
 
-  landed(kind: CardSound) {
-    if (!this.closed && !this.muted && !document.hidden && this.context?.state === 'running') {
-      this.play(kind, this.context.currentTime);
-    }
+  private audible() {
+    return !this.closed && !this.muted && !document.hidden && this.context?.state === 'running';
   }
 
+  landed(kind: CardSound, frame?: Snapshot | null, seat?: number) {
+    if (this.audible()) this.play(kind, this.context!.currentTime, frame, seat);
+  }
+
+  // Classic and reduced motion share a clock. Animated 3D sends actual
+  // contacts through landed() instead, including when a deal speeds up.
   update(previous: Snapshot | null, next: Snapshot) {
     const before = previous?.state;
     const after = next.state;
     if (
+      !previous ||
       !before ||
       !after ||
-      before.handNumber !== after.handNumber ||
-      previous?.seat !== next.seat ||
-      previous?.perspective !== next.perspective ||
-      after.phase === 'cutting' ||
-      this.closed ||
-      this.muted ||
-      document.hidden ||
-      this.context?.state !== 'running'
+      sceneIdentity(previous) !== sceneIdentity(next) ||
+      next.paused ||
+      next.cpuPaused ||
+      next.updating ||
+      !this.audible()
     ) {
       this.stop();
       return;
     }
-    const now = this.context.currentTime;
+    const now = this.context!.currentTime;
+    if (before.handNumber !== after.handNumber) {
+      this.stop();
+      if (after.phase === 'cutting' && after.handNumber === before.handNumber + 1) {
+        if (before.vira) this.play('sweep', now);
+        this.play('riffle', now + (before.vira ? 0.43 : 0), next, after.dealer);
+      }
+      return;
+    }
+    if (after.phase === 'cutting') return;
     const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (before.phase === 'cutting' && after.vira !== undefined) {
       this.stop();
-      const cards = next.config.players * 3;
-      for (let index = 0; index < cards; index++) {
-        this.play('deal', now + (index * DEAL_INTERVAL_MS) / 1000);
+      const order = dealOrder(next.config.players, after.dealer);
+      this.play('cut', now, next, before.turn);
+      for (const [index, slot] of order.entries()) {
+        this.play('deal', now + 0.12 + (index * DEAL_INTERVAL_MS) / 1000, next, slot.seat);
       }
-      this.dealEnds = now + ((cards - 1) * DEAL_INTERVAL_MS + DEAL_DURATION_MS) / 1000;
+      this.dealEnds = now + ((order.length - 1) * DEAL_INTERVAL_MS + DEAL_DURATION_MS) / 1000;
+      this.play('vira', this.dealEnds - 0.06, next, after.dealer);
       return;
     }
     const finished = after.phase === 'hand_over' || after.phase === 'match_over';
     if (finished && before.phase !== after.phase) this.stop();
-    for (const [seat, player] of after.seats.entries()) {
-      const played = player.plays.filter(
-        (play, round) => play.present && !before.seats[seat]?.plays[round]?.present,
-      );
+    const landing = reducedMotion ? now : Math.max(now, this.dealEnds) + PLAY_DURATION_MS / 1000;
+    let reveal = false;
+    let flight = false;
+    for (const player of after.seats) {
+      const old = before.seats[player.seat]?.plays;
+      const played = player.plays.filter((play, round) => play.present && !old?.[round]?.present);
       if (played.length) {
-        // Pegado lands as one pair, so avoid doubling the volume with two taps.
-        const landing = reducedMotion
-          ? now
-          : Math.max(now, this.dealEnds) + PLAY_DURATION_MS / 1000;
-        this.play('play', landing);
+        // Pegado lands as one pair, including when both cards are covered.
+        this.play(playSound(played), landing, next, player.seat);
+        flight = true;
       }
+      reveal ||= player.plays.some(
+        (play, round) =>
+          old?.[round]?.concealed && play.present && !play.concealed && !play.burned && !!play.card,
+      );
     }
+    if (reveal) this.play('flip', flight ? landing + 0.09 : now);
   }
 
-  private play(kind: CardSound, when: number) {
+  // Keep the stereo image narrow. The player and the opposite seat are
+  // centered, and a spectator hears the table from their chosen seat.
+  private channel(frame?: Snapshot | null, seat?: number): AudioNode {
+    const output = this.output!;
     const context = this.context!;
-    let buffer = this.buffers.get(kind);
-    if (!buffer) {
-      buffer = this.makeBuffer(context, kind);
-      this.buffers.set(kind, buffer);
+    if (!frame || seat === undefined || frame.config.players !== 4 || !context.createStereoPanner)
+      return output;
+    const relative = (seat - viewSeat(frame) + 4) % 4;
+    if (relative !== 1 && relative !== 3) return output;
+    const side = relative === 1 ? 'right' : 'left';
+    if (!this[side]) {
+      const pan = context.createStereoPanner();
+      pan.pan.value = relative === 1 ? 0.29 : -0.29;
+      pan.connect(output);
+      this[side] = pan;
     }
-    this.start(buffer, when);
-    if (kind === 'partida' && this.applause) this.start(this.applause, when + 0.11);
+    return this[side];
   }
 
-  private start(buffer: AudioBuffer, when: number) {
-    const context = this.context!;
-    const source = context.createBufferSource();
+  private play(kind: CardSound, when: number, frame?: Snapshot | null, seat?: number) {
+    // With no flight animation a win can arrive on the very same tick
+    // as the last card or reply. Let that attack clear before the stones.
+    if (kind === 'vuelta' || kind === 'mano' || kind === 'partida') {
+      when = Math.max(when, this.scoreAfter);
+    } else if (['play', 'burn', 'stack', 'flip', 'accept', 'decline'].includes(kind)) {
+      this.scoreAfter = when + 0.1;
+    }
+    const destination = this.channel(frame, seat);
+    if (this.table) {
+      const variants = takes[kind];
+      const last = this.lastTake.get(kind);
+      // Choose a different recorded take on successive landings.
+      const index =
+        last === undefined
+          ? Math.floor(Math.random() * variants.length)
+          : (last + 1 + Math.floor(Math.random() * (variants.length - 1))) % variants.length;
+      this.lastTake.set(kind, index);
+      const [offset, duration] = variants[index];
+      this.start(this.table, when, destination, offset / 1000, duration / 1000);
+    } else {
+      let buffer = this.buffers.get(kind);
+      if (!buffer) {
+        buffer = fallbackSound(this.context!, kind);
+        this.buffers.set(kind, buffer);
+      }
+      this.start(buffer, when, destination);
+    }
+    if (kind === 'partida' && this.applause) this.start(this.applause, when + 0.11, destination);
+  }
+
+  private start(
+    buffer: AudioBuffer,
+    when: number,
+    destination: AudioNode,
+    offset = 0,
+    duration = buffer.duration,
+  ) {
+    const source = this.context!.createBufferSource();
     source.buffer = buffer;
-    source.playbackRate.value = 0.96 + Math.random() * 0.08;
-    source.connect(context.destination);
+    source.playbackRate.value = 0.968 + Math.random() * 0.064;
+    source.connect(destination);
     source.onended = () => {
       source.disconnect();
       this.sources.delete(source);
     };
     this.sources.add(source);
-    source.start(when);
+    source.start(when, offset, duration);
   }
-
-  private makeBuffer(context: AudioContext, kind: CardSound): AudioBuffer {
-    if (kind === 'vuelta' || kind === 'mano' || kind === 'partida')
-      return stoneSound(context, kind);
-    const duration = kind === 'riffle' ? 0.29 : kind === 'deal' ? 0.09 : 0.14;
-    const buffer = context.createBuffer(
-      1,
-      Math.ceil(context.sampleRate * duration),
-      context.sampleRate,
-    );
-    const samples = buffer.getChannelData(0);
-    // A knuckle on the wooden rail punctuates a new Truco or raise.
-    // A short, quiet decay leaves space for voice chat.
-    if (kind === 'knock') {
-      for (let i = 0; i < samples.length; i++) {
-        const t = i / context.sampleRate;
-        const impact = (Math.random() - 0.5) * Math.exp(-290 * t);
-        const wood =
-          Math.sin(2 * Math.PI * 176 * t) * Math.exp(-49 * t) +
-          0.48 * Math.sin(2 * Math.PI * 423 * t) * Math.exp(-76 * t);
-        samples[i] = 0.16 * Math.min(1, t / 0.0015) * (wood + impact);
-      }
-      return buffer;
-    }
-    // The two thumbs release little clusters of paper in quick succession.
-    // One short buffer keeps the flutter even at a low render frame rate.
-    if (kind === 'riffle') {
-      let previous = 0;
-      for (let leaf = 0; leaf < 40; leaf++) {
-        const start = Math.floor((leaf + Math.random() * 0.72) * 0.006 * context.sampleRate);
-        const gain = 0.1 + 0.12 * Math.random();
-        for (let j = 0; j < 0.024 * context.sampleRate; j++) {
-          const time = j / context.sampleRate;
-          const noise = Math.random() - 0.5;
-          samples[start + j] +=
-            gain *
-            Math.min(1, time / 0.0012) *
-            Math.exp(-time * 220) *
-            (noise - previous * 0.77 + 0.34 * Math.sin(2 * Math.PI * (640 + leaf * 4) * time));
-          previous = noise;
-        }
-      }
-      return buffer;
-    }
-    let paper = 0;
-    let low = 0;
-    for (let index = 0; index < samples.length; index++) {
-      const time = index / context.sampleRate;
-      // Filtered noise gives the paper swish; a quiet low tap adds the landing.
-      paper = 0.65 * paper + 0.35 * (Math.random() * 2 - 1);
-      low = 0.95 * low + 0.05 * paper;
-      const attack = Math.min(1, time / 0.003);
-      const fade = Math.max(0, 1 - time / duration);
-      const swish = (paper - low) * Math.exp(-time * 35);
-      const tap =
-        kind === 'cut'
-          ? Math.sin(2 * Math.PI * 108 * time) * Math.exp(-time * 53) * 0.37
-          : kind === 'play'
-            ? Math.sin(2 * Math.PI * 150 * time) * Math.exp(-time * 65) * 0.3
-            : 0;
-      samples[index] = (swish + tap) * attack * fade * (kind === 'deal' ? 0.28 : 0.4);
-    }
-    return buffer;
-  }
-}
-
-// A scoring stone landing on wood, then the brighter clink of the next
-// stone touching it. The largest pile rattles for just under a second.
-function stoneSound(context: AudioContext, kind: WinSound) {
-  const strikes =
-    kind === 'vuelta'
-      ? [0, 0.064]
-      : kind === 'mano'
-        ? [0, 0.074, 0.146, 0.265]
-        : [0, 0.051, 0.095, 0.152, 0.204, 0.296, 0.44];
-  const rate = context.sampleRate;
-  const buffer = context.createBuffer(1, Math.ceil(rate * (strikes.at(-1)! + 0.46)), rate);
-  const samples = buffer.getChannelData(0);
-  strikes.forEach((start, index) => {
-    const offset = Math.round(start * rate);
-    const last = index === strikes.length - 1;
-    const ring = last ? 1396 : 860 + Math.random() * 300;
-    const intensity = index === 0 || last ? 1 : 0.64;
-    for (let i = 0; i + offset < samples.length; i++) {
-      const t = i / rate;
-      const phase = t * 2 * Math.PI;
-      const click = (Math.random() * 2 - 1) * Math.exp(-350 * t);
-      const wood = Math.sin(phase * (184 - index * 8)) * Math.exp(-51 * t);
-      const stone =
-        (Math.sin(phase * ring) + 0.34 * Math.sin(phase * ring * 2.39)) *
-        Math.exp(-(last ? 21 : 69) * t);
-      samples[i + offset] +=
-        intensity * Math.min(1, t / 0.0008) * (0.14 * click + 0.11 * wood + 0.065 * stone);
-    }
-  });
-  return buffer;
 }

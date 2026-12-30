@@ -30,9 +30,10 @@ const stockArrives = 2.531;
 const squared = 2.952;
 export const collectionDuration = 3.23;
 export const collectionSounds = [
-  { time: uncovered, sound: 'deal' },
-  { time: viraReturned, sound: 'deal' },
-  { time: stockArrives, sound: 'deal' },
+  { time: 0.34, sound: 'sweep' },
+  { time: uncovered, sound: 'fan' },
+  { time: viraReturned, sound: 'flip' },
+  { time: stockArrives, sound: 'cut' },
   { time: squared, sound: 'cut' },
 ] as const;
 

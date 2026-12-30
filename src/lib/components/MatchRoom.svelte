@@ -20,6 +20,8 @@
   } from '#lib/card-label-settings.js';
   import {
     CARD_SOUND_STORAGE_KEY,
+    CARD_VOLUME_STORAGE_KEY,
+    loadCardVolume,
     loadCardSoundsMuted,
     saveCardSoundsMuted,
   } from '#lib/sound-settings.js';
@@ -194,7 +196,7 @@
     }
     clearCue();
     classicCue = tableCue(call, next);
-    if (classicCue?.tone === 'truco') cardSounds.landed('knock');
+    cardSounds.landed(call.sound, next, call.seat);
     cueTimer = setTimeout(clearCue, cueDuration * 1000);
   }
   // Announce a confirmed decision once, after the final Classic card
@@ -323,6 +325,8 @@
       cardsMuted = loadCardSoundsMuted();
       cardSounds.setMuted(cardsMuted);
     }
+    if (event.key === CARD_VOLUME_STORAGE_KEY || event.key === null)
+      cardSounds.setVolume(loadCardVolume());
     if (event.key === CARD_LABEL_STORAGE_KEY || event.key === null) {
       cardLabelsEnabled = loadCardLabels();
       clearCardLabel();
@@ -335,6 +339,7 @@
   function setTableMode(mode: TableMode, persist = true) {
     if (tableMode === mode && !sceneFailed) return;
     clearPrize();
+    cardSounds.stop();
     sceneReady = sceneFailed = sceneDealing = false;
     tableMode = mode;
     cardPicker = false;
@@ -345,6 +350,7 @@
 
   function setTableQuality(quality: QualitySetting, persist = true) {
     if (tableQuality === quality) return;
+    cardSounds.stop();
     sceneFailed = false;
     tableQuality = quality;
     updateDeckPreload(snapshot);
@@ -362,6 +368,7 @@
 
   function sceneUnavailable() {
     clearPrize();
+    cardSounds.stop();
     sceneReady = sceneDealing = false;
     sceneFailed = true;
     updateDeckPreload(snapshot);
@@ -524,6 +531,37 @@
       ? Math.max(0, Math.ceil((Date.parse(snapshot.deadline) - now - offset) / 1000))
       : 0,
   );
+  // One quiet cue when the clock turns urgent, only for a player who
+  // can act. Crossing the threshold avoids beeping on join or reconnect.
+  let warnedDeadline = '';
+  function updateClock() {
+    const prior = seconds;
+    now = Date.now();
+    if (
+      prior !== 11 ||
+      seconds !== 10 ||
+      !snapshot ||
+      !game ||
+      warnedDeadline === snapshot.deadline
+    )
+      return;
+    warnedDeadline = snapshot.deadline;
+    if (
+      spectator ||
+      !connected ||
+      busy ||
+      updating ||
+      snapshot.cpuPaused ||
+      snapshot.paused ||
+      sceneDealing ||
+      cardsMoving ||
+      document.hidden
+    )
+      return;
+    const cutting = game.phase === 'cutting' && game.turn === snapshot.seat;
+    if (myTurn || cutting || replying) cardSounds.landed('clock');
+  }
+
   let stacking = $derived(!burnMode && (stackMode || game?.mandatoryStack === true));
   let canStack = $derived(game?.legal.some((command) => command.type === 'stack') ?? false);
   let canBurn = $derived(game?.legal.some((command) => command.type === 'burn') ?? false);
@@ -764,7 +802,7 @@
               ? cardMotion.prepare(gameSurface, connected ? snapshot : null, incoming)
               : undefined;
           if (!sceneReady || matchMedia('(prefers-reduced-motion: reduce)').matches) {
-            cardSounds.update(connected ? snapshot : null, incoming);
+            cardSounds.update(joining ? null : snapshot, incoming);
           }
           if ((snapshot?.gameNumber ?? 1) !== (incoming.gameNumber ?? 1)) clearPoses();
           let changedOccupancy = false;
@@ -876,11 +914,15 @@
     tableQuality = readTableQuality();
     cardsMuted = loadCardSoundsMuted();
     cardSounds.setMuted(cardsMuted);
+    cardSounds.setVolume(loadCardVolume());
     const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
-    const stopMotion = () => cardMotion.cancel();
+    const stopMotion = () => {
+      cardMotion.cancel();
+      cardSounds.stop();
+    };
     motionPreference.addEventListener('change', stopMotion);
     void loadSession();
-    const timer = setInterval(() => (now = Date.now()), 250);
+    const timer = setInterval(updateClock, 250);
     return () => {
       disposed = true;
       releaseConnection();
@@ -960,6 +1002,7 @@
     if (burnMode) {
       send({ type: 'burn', card: index, declaration });
     } else if (stacking) {
+      cardSounds.landed('select');
       if (bottom === index) {
         bottom = top = null;
       } else if (bottom === null) {
@@ -1427,7 +1470,7 @@
                 onready={sceneLoaded}
                 onfailure={sceneUnavailable}
                 ondealing={(value) => (sceneDealing = value)}
-                onlanded={(kind) => cardSounds.landed(kind)}
+                onlanded={(kind, seat) => cardSounds.landed(kind, snapshot, seat)}
                 onoutcome={revealOutcome}
                 onpose={sendPose}
                 onselect={pickCard}
@@ -1558,7 +1601,10 @@
                       variant="outline"
                       aria-expanded={cardPicker}
                       aria-controls="table-hand-cards"
-                      onclick={() => (cardPicker = !cardPicker)}
+                      onclick={() => {
+                        cardPicker = !cardPicker;
+                        if (cardPicker) cardSounds.landed('fan');
+                      }}
                     >
                       {#if !cardPicker && !sceneDealing && game.hand.some((c) => !c.used)}
                         <span class="mini-hand" aria-hidden="true">

@@ -204,9 +204,15 @@ In either mode, identify a new canto with a brief printed banner showing
 the speaker and their words. Use red for Truco, gold for Envido and Flor,
 mint for Quiero and a dark coral outline for No quiero. Pair the colors
 with labels and icons. Keep the wager, remaining time and legal replies
-readable after the banner clears. A new Truco or raise gives a short wooden
-knock through the card effects channel. Honor mute and reduced motion.
+readable after the banner clears. Sound one wooden knock for Truco and two
+for a raise. Give Envido, Flor, Quiero and No quiero distinct cues.
 Joining a hand or reconnecting should never replay a call.
+
+Keep deals softer than plays. Vary the paper sounds between cards and pan
+them gently toward the seat. A pegado lands with one heavier tap. Keep
+private signals silent. At ten seconds, give one quiet reminder only to a
+player who can act. Honor reduced motion and keep the volume and mute for
+table effects independent of voice chat.
 
 A vuelta marks its winning card on the felt once the last card lands.
 Use the next lead only for a completed open vuelta. An emparde or a hidden

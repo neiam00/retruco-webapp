@@ -17,6 +17,23 @@ export interface Placement {
   concealed: boolean;
 }
 
+// Only public movement affects the sound. A face-down card must never
+// disclose its rank or suit, and a pegado is a single, heavier landing.
+export function playSound(cards: readonly Pick<Placement, 'burned'>[]) {
+  if (cards.length > 1) return 'stack';
+  return cards[0].burned ? 'burn' : 'play';
+}
+
+function cantoSound(event: GameEvent['event']) {
+  if (event.kind === 'accept') return 'accept';
+  if (event.kind === 'decline' || event.kind === 'flowers_no') return 'decline';
+  if (event.kind === 'truco') return (event.amount ?? 3) > 3 ? 'raise' : 'knock';
+  if (event.kind === 'raise' && event.canto === 'truco') return 'raise';
+  if (event.kind === 'flor' || event.kind === 'present_flor' || event.text?.includes('flor'))
+    return 'flor';
+  return 'envido';
+}
+
 export type TableOutcome =
   | { type: 'trick'; round: number; seat: number; winner: number; card: Card }
   | { type: 'result'; winner: number };
@@ -34,6 +51,7 @@ export type TableAction =
       clip: 'bid' | 'accept' | 'decline';
       label: string;
       truco: boolean;
+      sound: ReturnType<typeof cantoSound>;
     }
   | { type: 'signal'; seat: number; kind: string };
 
@@ -207,10 +225,9 @@ export function visualChanges(
           : event.kind === 'decline'
             ? 'decline'
             : 'accept';
-      const truco =
-        (event.type === 'call' && event.kind === 'truco') ||
-        (event.type === 'respond' && event.kind === 'raise' && event.canto === 'truco');
-      actions.push({ type: 'canto', seat: event.seat, clip, label, truco });
+      const sound = cantoSound(event);
+      const truco = sound === 'knock' || sound === 'raise';
+      actions.push({ type: 'canto', seat: event.seat, clip, label, truco, sound });
     }
     if (['play', 'burn', 'stack', 'timeout'].includes(event.type) && due[event.seat].length) {
       const pair = event.type === 'stack' || (before.mandatoryStack && event.type !== 'play');

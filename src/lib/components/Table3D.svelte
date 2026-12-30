@@ -77,7 +77,7 @@
     onready: () => void;
     onfailure: () => void;
     ondealing?: (value: boolean) => void;
-    onlanded?: (kind: CardSound) => void;
+    onlanded?: (kind: CardSound, seat?: number) => void;
     onoutcome?: (snapshot: Snapshot) => void;
     onpose?: (value: HeadPose | null) => void;
     onselect?: (index: number) => void;
@@ -163,8 +163,8 @@
           outcome: (frame) => {
             if (isCurrent() && visible) onoutcome?.(frame);
           },
-          landed: (kind) => {
-            if (isCurrent()) onlanded(kind);
+          landed: (kind, seat) => {
+            if (isCurrent()) onlanded(kind, seat);
           },
           pose: (value) => {
             if (isCurrent()) onpose(value);
@@ -444,7 +444,10 @@
         type="button"
         title="Mirar las cartas"
         aria-label="Mirar las cartas"
-        onclick={() => scene?.lookTo(true)}
+        onclick={() => {
+          scene?.lookTo(true);
+          if (snapshot.state?.hand.some((card) => !card.used)) onlanded('fan');
+        }}
       >
         <Layers size={17} aria-hidden="true" />
       </button>

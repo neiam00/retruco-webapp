@@ -3,7 +3,7 @@ import { showTable, tableSnapshot } from './fixtures/table.js';
 
 declare global {
   interface Window {
-    playedEffects: number;
+    playedEffects: number[];
   }
 }
 for (const mode of ['classic', '3d']) {
@@ -13,10 +13,10 @@ for (const mode of ['classic', '3d']) {
       await page.setViewportSize({ width: 390, height: 844 });
       await page.addInitScript((mode) => {
         localStorage.setItem('retruco.table.mode', mode);
-        window.playedEffects = 0;
+        window.playedEffects = [];
         const start = AudioBufferSourceNode.prototype.start;
         AudioBufferSourceNode.prototype.start = function (...args) {
-          window.playedEffects++;
+          window.playedEffects.push(args[0] ?? this.context.currentTime);
           start.apply(this, args);
         };
       }, mode);
@@ -28,7 +28,7 @@ for (const mode of ['classic', '3d']) {
       const update = await showTable(page, before);
       if (mode === '3d') await expect(page.getByRole('application')).toBeVisible();
       await page.getByText('En línea', { exact: true }).click();
-      const effects = () => page.evaluate(() => window.playedEffects);
+      const effects = () => page.evaluate(() => window.playedEffects.length);
       expect(await effects()).toBe(0);
       const next = structuredClone(before);
       next.sequence++;
@@ -48,6 +48,8 @@ for (const mode of ['classic', '3d']) {
       await expect(win).toContainText('1.ª vuelta');
       await expect(win.getByRole('img', { name: '1 de espadas' })).toBeVisible();
       await expect.poll(effects).toBe(2);
+      const [contact, stones] = await page.evaluate(() => window.playedEffects);
+      expect(stones - contact).toBeGreaterThanOrEqual(0.09);
       const end = structuredClone(next);
       end.sequence++;
       const state = end.state!;

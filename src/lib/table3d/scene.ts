@@ -58,6 +58,7 @@ import {
 } from './hand-fan.js';
 import {
   cueDuration,
+  playSound,
   tableCue,
   type TableCue,
   dealtFace,
@@ -108,7 +109,7 @@ interface Callbacks {
   pose(value: HeadPose): void;
   hover(value: PointerLabel | null): void;
   cue(value: TableCue | null): void;
-  landed(kind: CardSound): void;
+  landed(kind: CardSound, seat?: number): void;
   outcome(snapshot: Snapshot): void;
 }
 
@@ -157,7 +158,7 @@ type Flight = {
   card: VisibleCard;
   started: number;
   duration: number;
-  sound?: 'play';
+  sound?: ReturnType<typeof playSound>;
 } & (
   | PlacementFlight
   | {
@@ -832,7 +833,7 @@ export class TableScene {
     const cue = tableCue(action, snapshot);
     if (!cue) return;
     this.callbacks.cue(cue);
-    if (cue.tone === 'truco') this.callbacks.landed('knock');
+    if (action.type === 'canto') this.callbacks.landed(action.sound, action.seat);
     this.cueUntil = this.time + cueDuration;
   }
 
@@ -1009,10 +1010,12 @@ export class TableScene {
       this.animateFor(0.4);
       return;
     }
-    if (!deal && crossed(riffleStart) && !this.fastCut) this.callbacks.landed('riffle');
+    if (!deal && crossed(riffleStart) && !this.fastCut)
+      this.callbacks.landed('riffle', game.dealer);
     if (deal) {
-      if (crossed(cutApart) || crossed(cutTogether)) this.callbacks.landed('cut');
-      if (crossed(deal.vira + viraLands)) this.callbacks.landed('play');
+      if (crossed(cutTogether)) this.callbacks.landed('cut', deal.cutter);
+      else if (crossed(cutApart)) this.callbacks.landed('fan', deal.cutter);
+      if (crossed(deal.vira + viraLands)) this.callbacks.landed('vira', game.dealer);
     }
     const frame = deal
       ? dealAt(deal, t, (seat) => this.fan(seat, 3))
@@ -1034,13 +1037,16 @@ export class TableScene {
         if (card.card !== face) this.syncFace(card, face);
         this.placeMoving(card, p);
       }
+      // A slow frame may span several contacts. Play only the latest
+      // instead of stacking several identical transients at full volume.
+      const prior = sequence.landed;
       while (
         sequence.landed < deal.deliveries.length &&
         t >= deal.deliveries[sequence.landed].touch
-      ) {
+      )
         sequence.landed++;
-        this.callbacks.landed('deal');
-      }
+      if (sequence.landed > prior)
+        this.callbacks.landed('deal', deal.deliveries[sequence.landed - 1].slot.seat);
     }
     if (t < (deal?.duration ?? shuffleDuration)) return;
     this.sequence = undefined;
@@ -1083,6 +1089,8 @@ export class TableScene {
         return playDuration;
       }
       case 'reveal':
+        if (action.cards.some((card) => card.card && !card.burned && !card.concealed))
+          this.callbacks.landed('flip');
         for (const placement of action.cards) {
           this.flipCard(placement, game.seats[placement.seat].plays[2]?.burned);
         }
@@ -1202,7 +1210,7 @@ export class TableScene {
         duration: playDuration,
         path,
         seat,
-        sound: i === 0 ? 'play' : undefined,
+        sound: i === 0 ? playSound(cards) : undefined,
       });
     }
     this.animateFor(returnHand + 0.12);
@@ -1564,7 +1572,7 @@ export class TableScene {
         if (card.object.morphTargetInfluences)
           card.object.morphTargetInfluences[0] = flexAt(elapsed);
         if (flight.sound && elapsed >= touchFelt) {
-          this.callbacks.landed(flight.sound);
+          this.callbacks.landed(flight.sound, flight.seat);
           flight.sound = undefined;
         }
         if (elapsed >= flight.duration) this.flights.delete(card);
