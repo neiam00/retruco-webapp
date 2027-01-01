@@ -139,6 +139,7 @@
     {#each Array.from({ length: snapshot.config.players }, (_, seat) => seat) as seat (seat)}
       <div class={['seat', 'seat-' + position(seat)]} data-seat={seat}>
         <PlayerSeat
+          emblem={snapshot.seats[seat]?.emblem}
           name={seatName(seat)}
           team={teamLabel(seat % 2, snapshot.seat)}
           remaining={game?.seats[seat].remaining ?? 3}
@@ -152,7 +153,9 @@
         {#if game?.vira && seat !== perspective}
           <div class="seat-hand" aria-hidden="true">
             {#each Array.from({ length: game.seats[seat].remaining }, (_, index) => 3 - game.seats[seat].remaining + index) as card (card)}
-              <span data-card-back={card}><Card hidden width={20} intro={false} /></span>
+              <span data-card-back={card}>
+                <Card hidden width={20} intro={false} emblem={snapshot.seats[seat]?.emblem} />
+              </span>
             {/each}
           </div>
         {/if}
@@ -199,7 +202,13 @@
                   data-play-round={round}
                   style:--tilt={round * 7 - 7 + 'deg'}
                 >
-                  <Card card={play.card} hidden={!play.card} width={70} intro={false} />
+                  <Card
+                    card={play.card}
+                    hidden={!play.card}
+                    width={70}
+                    intro={false}
+                    emblem={snapshot.seats[index]?.emblem}
+                  />
                   <span>{play.burned ? 'Quemada' : round + 1 + '.ª'}</span>
                 </div>
               {/if}
@@ -211,7 +220,9 @@
 
     {#if game}
       <div class={['deck', 'dealer-' + position(game.dealer)]}>
-        <div class="deck-back" data-deck><Card hidden width={54} /></div>
+        <div class="deck-back" data-deck>
+          <Card hidden width={54} emblem={snapshot.seats[perspective]?.emblem} />
+        </div>
         {#if game.vira}
           <div class="vira">
             <Card card={game.vira} width={72} />

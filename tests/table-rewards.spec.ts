@@ -26,7 +26,10 @@ for (const mode of ['classic', '3d']) {
       before.state!.seats[3].plays = [];
       before.state!.turn = 3;
       const update = await showTable(page, before);
-      if (mode === '3d') await expect(page.getByRole('application')).toBeVisible();
+      // Use the same WebGL startup budget as the 3D action suite. Tracing
+      // can delay the first canvas paint on a cold browser.
+      if (mode === '3d')
+        await expect(page.getByRole('application')).toBeVisible({ timeout: 15_000 });
       await page.getByText('En línea', { exact: true }).click();
       const effects = () => page.evaluate(() => window.playedEffects.length);
       expect(await effects()).toBe(0);

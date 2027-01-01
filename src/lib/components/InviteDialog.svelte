@@ -1,13 +1,14 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Share2, Copy } from '@lucide/svelte';
+  import { Share2, Copy, UserPlus } from '@lucide/svelte';
   import { resolve } from '$app/paths';
   import { Button } from '#lib/components/ui/button/index.js';
   import { Input } from '#lib/components/ui/input/index.js';
   import { Label } from '#lib/components/ui/label/index.js';
   import * as Dialog from '#lib/components/ui/dialog/index.js';
 
-  let { code, onclose }: { code: string; onclose: () => void } = $props();
+  let { code, onclose, onfriends }: { code: string; onclose: () => void; onfriends?: () => void } =
+    $props();
   let url = $state('');
   let qr = $state('');
   let qrError = $state(false);
@@ -71,6 +72,9 @@
         Comparte el enlace o escanea el QR para entrar a la misma mesa.
       </Dialog.Description>
     </Dialog.Header>
+    {#if onfriends}
+      <Button class="w-full" onclick={onfriends}><UserPlus />Invitar desde mis amigos</Button>
+    {/if}
     <div class="invitation-qr">
       {#if qr}<img
           src={qr}

@@ -1,12 +1,14 @@
 <script lang="ts">
-  import type { Card } from '#lib/protocol.js';
+  import type { Card, Emblem } from '#lib/protocol.js';
+  import { artURL } from '#lib/season-art.js';
   import { cardURL, cardName } from '#lib/cards.js';
   let {
     card,
     width = 80,
     hidden = false,
+    emblem,
     intro = true,
-  }: { card?: Card; width?: number; hidden?: boolean; intro?: boolean } = $props();
+  }: { card?: Card; width?: number; hidden?: boolean; intro?: boolean; emblem?: Emblem } = $props();
   let hasRendered = false;
 
   function flip(node: Element) {
@@ -26,7 +28,7 @@
 {#key hidden || !card ? 'back' : `${card.suit}-${card.number}`}
   <img
     class="card-image"
-    src={cardURL(hidden ? undefined : card)}
+    src={(hidden || !card) && emblem ? artURL(emblem, true) : cardURL(hidden ? undefined : card)}
     alt={!hidden && card ? cardName(card) : 'Carta boca abajo'}
     data-card-name={!hidden && card ? cardName(card) : undefined}
     {width}

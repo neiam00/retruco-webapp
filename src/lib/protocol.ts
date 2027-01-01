@@ -105,19 +105,29 @@ export interface GameEvent {
     team?: number;
   };
 }
+export interface Emblem {
+  season: string;
+  tier: number;
+}
 export interface Snapshot {
+  replayCode?: string;
+  tournament?: string;
   gameNumber?: number;
   rematchVotes?: number[];
+  /** Present on scored human games. Each seat can applaud its opponents once. */
+  applause?: number[];
   paused?: boolean;
   reconnectDeadline?: string;
   updating?: boolean;
-  options?: { spectatorsCanSpeak: boolean; cpuSeats?: number[] };
+  options?: { spectatorsCanSpeak: boolean; cpuSeats?: number[]; bestOf?: number; ranked?: boolean };
+  series?: { bestOf: number; wins: [number, number] };
+  awaitingDuel?: boolean;
   cpuController?: number;
   cpuPaused?: boolean;
   code: string;
   private: boolean;
   config: Config;
-  seats: { id: string; name: string; cpu?: boolean; appearance?: Appearance }[];
+  seats: { id: string; name: string; cpu?: boolean; appearance?: Appearance; emblem?: Emblem }[];
   seat: number;
   perspective: number;
   state?: GameView;
@@ -130,7 +140,9 @@ export interface Snapshot {
   cantoHistory?: GameEvent[];
 }
 export interface Listing {
+  ranked?: boolean;
   cpuPlayers?: number;
+  bestOf?: number;
   code: string;
   players: number;
   capacity: number;
@@ -198,6 +210,9 @@ export interface CPUResponse {
   error?: string;
 }
 export interface HistoryEntry {
+  hasReplay?: boolean;
+  ranked?: boolean;
+  series?: Snapshot['series'];
   code: string;
   roomCode?: string;
   gameNumber?: number;
@@ -213,11 +228,80 @@ export interface HistoryEntry {
   players: { name: string; seat: number; team: number; cpu: boolean }[];
 }
 
+export interface ReplayFrame {
+  hand: number;
+  phase: string;
+  mano: number;
+  turn: number;
+  round: number;
+  vira?: Card;
+  scores: [number, number];
+  winner: number;
+  handWinner: number;
+  plays: { seat: number; round: number; card?: Card; burned?: boolean; concealed?: boolean }[];
+  events: GameEvent['event'][];
+  payouts: GameView['payouts'];
+  trucoValue: number;
+}
+export interface Replay {
+  code: string;
+  roomCode: string;
+  gameNumber: number;
+  config: Config;
+  ranked: boolean;
+  seat: number;
+  seats: { name: string; cpu?: boolean; appearance?: Appearance; emblem?: Emblem }[];
+  updatedAt: string;
+  frames: ReplayFrame[];
+}
+
 export interface Performance {
   games: number;
   wins: number;
   losses: number;
   winRate: number;
+}
+
+export interface Standing extends Performance {
+  name: string;
+  rank: number;
+  applause: number;
+  streak?: number;
+  bestStreak?: number;
+  shutouts?: number;
+  form?: string;
+}
+
+export interface Challenge {
+  id: string;
+  name: string;
+  outgoing: boolean;
+  bestOf: 3 | 5;
+  status: 'pending' | 'accepted' | 'declined' | 'cancelled';
+  expiresAt: string;
+  serverNow: string;
+  code?: string;
+}
+
+export interface Partnership {
+  first: string;
+  second: string;
+  rank: number;
+  wins: number;
+  games: number;
+  winRate: number;
+}
+
+export interface Leaderboard {
+  start: string;
+  end: string;
+  total: number;
+  leaders: Standing[];
+  self?: Standing;
+  duels: { name: string; wins: number; losses: number }[];
+  pairs?: Partnership[];
+  myPair?: Partnership;
+  pairTotal?: number;
 }
 
 export interface Statistics {
@@ -228,6 +312,8 @@ export interface Statistics {
 }
 
 export interface ResumableMatch {
+  ranked?: boolean;
+  bestOf?: number;
   code: string;
   config: Config;
   names: string[];

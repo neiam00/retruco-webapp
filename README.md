@@ -23,6 +23,163 @@ WebSocket connections to `127.0.0.1:8080`. Copy `.env.example` to `.env` only if
 you need to override the defaults. Account registration and login require
 Turnstile keys configured on the backend; guest play does not.
 
+## Amigos
+
+Open Amigos in the lobby, on the cup page or in Torneos. Add a registered
+player by username or from a player card. Mi enlace copies a personal link
+that fills in the username for the recipient. Both players choose whether
+to connect. Solicitudes lets players accept, decline or withdraw a request.
+
+Friends appear online during a connected game or for 35 seconds after a
+refresh. The app checks while the lobby, cup, tournaments or waiting room
+is visible. Select Visible para amigos to switch to Invisible. This
+preference survives sign-out and applies to all devices.
+
+Use Invitar amigos at a waiting table to send an in-app invitation.
+In a four-player game the recipient can choose to sit across from the
+inviter or play against them. Both public and private tables work. Seats
+remain open until claimed. Invitations expire after two minutes and can
+be withdrawn under Invitaciones. No external message is sent.
+
+## Torneos
+
+Open `/torneos` to organize a knockout tournament, join with a code or
+link, or revisit recent brackets. Choose four or eight singles players,
+or four or eight fixed pairs. Each player joins individually. In doubles,
+propose a partner and wait for acceptance. Players can separate before
+the organizer starts the random draw. Partners sit across from each other.
+
+Choose Estoy listo within ten minutes for each match. Every player must
+check in. After two minutes, a fully ready side may claim a walkover.
+Enter the private table within two minutes once it opens. Each round is
+a single 12-point game with flor por derecho. Ver torneo returns to the
+bracket. Both winners in a pair can download the shared 1080 × 1350
+trophy card. Tournament games stay outside the league and weekly cup.
+
+## Clubes
+
+Open `/clubes` to find a public club or join with a link or eight-character
+code. Each account can join one club of up to 24 players. Founders choose
+a name, tag, colors, symbol and visibility. Members can copy an invitation
+link and download the crest. Captains can transfer leadership, remove or
+unblock players, and dissolve the club by confirming its tag.
+
+Every eligible weekly cup win after joining contributes to the current
+club. A winning pair from one club adds two victories. The tally uses
+current members only. Private clubs stay out of the directory and rankings.
+Sharing their code allows a signed-in player to preview and join the club.
+
+### Guerra de clubes
+
+Public club captains can use **Elegir rival** and the crossed swords in the
+directory. The other captain has 24 hours to accept. Acceptance starts a
+new 24-hour clock and locks the lineups. Switching clubs cannot move points
+or enroll a player twice. Only the three highest contributions on each side
+count. Each public win by score without CPU seats earns a point per winning
+member. A win against someone on the opposing roster is worth two.
+
+Open **Ver aportes de ambos clubes** to see individual wins and bonuses.
+The club panel shows MVPs, a live countdown, the last five results and
+total trophies. A tie earns neither side a trophy.
+
+## Liga and Salón de la fama
+
+Visit `/liga` to create a rated table, join an open one or view current
+and previous standings. Ratings start at 1000 each calendar month in
+Caracas. Singles and doubles have separate individual ratings. The first
+three games determine placement. Bronce is below 980, Plata starts at 980,
+Oro at 1040, Diamante at 1120 and Maestro at 1200. The personal panel
+shows promotion progress and the six most recent rating changes.
+
+Only public league tables with registered players, 12 points, flor por
+derecho and no CPU seats are rated. A rematch counts separately. Leaving
+after play starts counts as a loss for the entire side. Scored league
+wins also count toward the weekly cup and eligible club totals.
+
+Use **Buscar partida** in the current season to enter the automatic queue
+alone. For 2 vs 2 the server finds three other players and balances the
+teams. The rating range grows with waiting time. Keep the league open and
+select **Estoy listo** within 25 seconds of a proposal. If a player misses
+the check, confirmed players keep their place. A search expires after
+15 seconds without contact. If everyone confirms, all players have up to
+two minutes to enter the assigned table. A no-show before the game begins
+costs no points. Ranked spectators see only public plays.
+
+### Premios de temporada
+
+Open **Premios** at `/liga?premios=1`. Each month has its own emblem and
+dated card back. Play three ranked games and win at least one by score
+in a single format. The best division reached after qualifying determines
+the finish. First-place players with a scored win in that format also
+unlock a crown when the month closes, including ties.
+
+**Reclamar y usar** equips a set for the account. Claim old editions at
+any time, upgrade after a promotion or select **Quitar conjunto** to return
+to the default deck. The avatar emblem appears on the ladder and at the
+table. New seats use the selected look for the whole series. The 3D view
+uses one matching design across the player's entire deck.
+
+### Repeticiones
+
+Select **Ver repetición** on a result, in **Mi historial** or next to a
+recent league result. Each rematch opens separately. Only signed-in players
+who held a seat can reopen a recording. The timeline starts at the cut and
+keeps the public plays, calls and scores. It excludes chat, team signals,
+private hands and hidden card values. Earlier games without recordings and
+abandoned tables have no replay link.
+
+Use the slider, play at 0.5× to 3×, select a play or jump between hands.
+Space toggles playback, arrow keys step through plays and Shift with an
+arrow jumps between hands. Playback pauses when the tab is hidden.
+
+### Salón de la fama
+
+`/liga?salon=1` lists eligible first-place finishers from past seasons
+and winners of tournaments that opted into publication at creation.
+Entrants see the publication notice before joining. Search by player
+or tournament name, or switch between league and tournament titles.
+A title requires at least one win by score. Private draws and old
+tournaments without publication consent stay out of the Hall.
+
+## Copa semanal
+
+Open the lobby trophy or visit `/ranking` to see this week's or last week's
+wins across public human games. Switch between all games, singles and 2 vs 2.
+Duplas ranks the ten winningest partnerships and shows your best pairing
+even outside the top ten. Both partners must play with registered accounts.
+Signed-in accounts also see their own position and weekly head-to-head
+records. Sharing a result includes the selected format and week. Links older
+than the previous week show the current standings with a notice.
+
+Solo amigos ranks you among your current friends, including those outside
+the public top 50. It works for both weeks across General, 1 vs 1 and 2 vs 2.
+The private view uses the same eligible games as the public cup.
+
+Select a player or open Mi ficha from the lobby to see recent form, streaks
+and weekly cards for the selected format. Earn Siete de oros for seven wins,
+Mano caliente for three consecutive wins, As de espadas for a shutout and
+Ovación for five applause. Download your own card as a 1080 × 1350 PNG
+generated in the browser.
+
+After a scored human game, each player can applaud their opponents once
+from the result screen. Private matches, CPU games and forfeits are excluded
+from the cup. Quick reactions in chat are available to spectators and
+players, preserve any draft and have no effect on applause.
+
+## Series and challenges
+
+Choose a single game, best of three or best of five when creating a table.
+Human players vote to continue after each game or to start a new series
+after a side wins. The history shows the series score after each game.
+
+Signed-in players can challenge a cup rival from a player card or Tus duelos.
+Check Retos in the lobby or cup to respond. Keep either page open while
+waiting. Invitations expire after two minutes and are cleared on server
+restart. Acceptance reserves a private 12-point singles table for up to two
+minutes while both players connect. No points are awarded for a no-show.
+Apply backend migrations through 00011 and deploy the matching API
+before publishing the frontend.
+
 ## Checks
 
 ```sh

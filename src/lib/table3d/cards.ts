@@ -4,7 +4,8 @@ import { seatYaw } from './camera.js';
 import { packSize, type Packet } from './deck-motion.js';
 import { deckLayerSpacing } from './table-layout.js';
 import { pendantHeight } from './lighting.js';
-import type { Card } from '#lib/protocol.js';
+import type { Card, Emblem } from '#lib/protocol.js';
+import { artURL } from '#lib/season-art.js';
 import { cardHeight, cardThickness, cardWidth, feltHeight } from './hand-fan.js';
 
 const suits = ['coins', 'cups', 'spades', 'clubs'];
@@ -110,8 +111,33 @@ function tileGeometry(index: number) {
   return geometry;
 }
 
-export function loadCardTexture() {
-  return new THREE.TextureLoader().loadAsync(asset('table3d/cards.webp'));
+export async function loadCardTexture(emblem?: Emblem) {
+  const atlas: THREE.Texture = await new THREE.TextureLoader().loadAsync(
+    asset('table3d/cards.webp'),
+  );
+  if (!emblem || !(atlas.image instanceof HTMLImageElement)) return atlas;
+  // Personalize only the shared back tile, before generating mipmaps. All
+  // forty cards must remain indistinguishable while face down.
+  try {
+    const back = new Image();
+    back.src = artURL(emblem, true);
+    await back.decode();
+    const sheet = document.createElement('canvas');
+    sheet.width = atlas.image.width;
+    sheet.height = atlas.image.height;
+    const ctx = sheet.getContext('2d');
+    if (!ctx) return atlas;
+    ctx.drawImage(atlas.image, 0, 0);
+    const x = (backTile % 8) * 256;
+    const y = Math.floor(backTile / 8) * 384;
+    ctx.fillStyle = '#ffefd2';
+    ctx.fillRect(x, y, 256, 384);
+    ctx.drawImage(back, x + 4, y + 4, 248, 376);
+    atlas.image = sheet;
+  } catch {
+    // A missing cosmetic never prevents a player from joining their table.
+  }
+  return atlas;
 }
 
 // Project each paper from the pendant onto the felt. A rounded distance
@@ -171,7 +197,11 @@ function cardShadows() {
 // the SVGs. Linear-light downsampling lets bare paper wash out narrow
 // black rules and coloured blades at the far edge of the table.
 function preparePrints(atlas: THREE.Texture, low: boolean) {
-  if (typeof HTMLImageElement === 'undefined' || !(atlas.image instanceof HTMLImageElement)) return;
+  if (
+    typeof HTMLImageElement === 'undefined' ||
+    !(atlas.image instanceof HTMLImageElement || atlas.image instanceof HTMLCanvasElement)
+  )
+    return;
   const levels: HTMLCanvasElement[] = [];
   let source: HTMLImageElement | HTMLCanvasElement = atlas.image;
   // The largest level already exists as an image. Both image and canvas

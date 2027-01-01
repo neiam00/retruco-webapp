@@ -1,5 +1,6 @@
 <script lang="ts">
   import CantoFlash from './CantoFlash.svelte';
+  import SeasonMark from './SeasonMark.svelte';
   import { Focus, Layers, AudioLines, ChevronDown } from '@lucide/svelte';
   import { browser } from '$app/env';
   import { untrack } from 'svelte';
@@ -91,6 +92,7 @@
   let closeUp = $state.raw<{ card: Card; x: number; y: number; context: string }>();
   let speaking = $state.raw<TableCue | null>(null);
   let perspective = $derived(viewSeat(snapshot));
+  const edition = $derived(snapshot.seats[snapshot.seat]?.emblem);
   let vira = $derived(snapshot.state?.vira);
   let playedCards = $derived(
     (snapshot.state?.seats[perspective]?.plays ?? []).flatMap((play, index) => {
@@ -152,30 +154,35 @@
     void import('#lib/table3d/scene.js')
       .then(({ TableScene }) => {
         if (!isCurrent()) return;
-        instance = new TableScene(canvas, profile, {
-          ready: () => {
-            if (isCurrent()) onready();
+        instance = new TableScene(
+          canvas,
+          profile,
+          {
+            ready: () => {
+              if (isCurrent()) onready();
+            },
+            failure,
+            dealing: (value) => {
+              if (isCurrent()) ondealing(value);
+            },
+            outcome: (frame) => {
+              if (isCurrent() && visible) onoutcome?.(frame);
+            },
+            landed: (kind, seat) => {
+              if (isCurrent()) onlanded(kind, seat);
+            },
+            pose: (value) => {
+              if (isCurrent()) onpose(value);
+            },
+            hover: (value) => {
+              if (isCurrent()) hovered = value;
+            },
+            cue: (value) => {
+              if (isCurrent()) speaking = value;
+            },
           },
-          failure,
-          dealing: (value) => {
-            if (isCurrent()) ondealing(value);
-          },
-          outcome: (frame) => {
-            if (isCurrent() && visible) onoutcome?.(frame);
-          },
-          landed: (kind, seat) => {
-            if (isCurrent()) onlanded(kind, seat);
-          },
-          pose: (value) => {
-            if (isCurrent()) onpose(value);
-          },
-          hover: (value) => {
-            if (isCurrent()) hovered = value;
-          },
-          cue: (value) => {
-            if (isCurrent()) speaking = value;
-          },
-        });
+          edition,
+        );
         scene = instance;
       })
       .catch(failure);
@@ -399,7 +406,7 @@
     En pantallas táctiles, toca una carta o un botón una vez. Desliza un dedo sobre la mesa para
     mover la cámara. Toca una carta descubierta de la mesa para verla de cerca.
   </span>
-  {#key renderProfile}
+  {#key `${renderProfile}:${edition?.season}:${edition?.tier}`}
     <canvas
       {@attach mountScene}
       aria-hidden="true"
@@ -426,6 +433,7 @@
           hidden
           {@attach seatLabel(index)}
         >
+          {#if seat.emblem}<SeasonMark emblem={seat.emblem} size={18} />{/if}
           {seat.name}
           {#if speaking?.seat === index}<AudioLines size={15} aria-hidden="true" />{/if}
         </span>

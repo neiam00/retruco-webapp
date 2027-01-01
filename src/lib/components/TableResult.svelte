@@ -1,10 +1,19 @@
 <script lang="ts">
-  import { ArrowLeft, BookOpen, RotateCcw, Check } from '@lucide/svelte';
+  import {
+    ArrowLeft,
+    BookOpen,
+    RotateCcw,
+    Check,
+    HandHeart,
+    Trophy,
+    CirclePlay,
+  } from '@lucide/svelte';
   import { resolve } from '$app/paths';
   import type { Snapshot, GameView } from '#lib/protocol.js';
   import { teamLabel, victoryLabel } from '#lib/team-labels.js';
   import cup from '#lib/effects/copa.svg?url';
   import PaperBurst from './PaperBurst.svelte';
+  import SeriesScore from './SeriesScore.svelte';
 
   let {
     snapshot,
@@ -14,6 +23,7 @@
     fresh,
     onrecap,
     onrematch,
+    onapplaud,
     rematchDisabled,
   }: {
     snapshot: Snapshot;
@@ -23,12 +33,27 @@
     fresh: boolean;
     onrecap: (event: MouseEvent) => void;
     onrematch: () => void;
+    onapplaud: () => void;
     rematchDisabled: boolean;
   } = $props();
   let match = $derived(game.phase === 'match_over');
   let viewer = $derived(snapshot.seat);
+  const replayCode = $derived(viewer >= 0 && snapshot.replayCode);
   let winner = $derived(match ? game.winner : game.handWinner);
   let won = $derived(viewer >= 0 && winner === viewer % 2);
+  const series = $derived(snapshot.series);
+  const seriesComplete = $derived(
+    !!series && match && Math.max(...series.wins) > series.bestOf / 2,
+  );
+  const resultTitle = $derived(
+    !seriesComplete
+      ? victoryLabel(winner, viewer)
+      : viewer < 0
+        ? `¡El equipo ${winner + 1} ganó la serie!`
+        : won
+          ? '¡Ganamos la serie!'
+          : '¡Ganaron la serie!',
+  );
   let forfeit = $derived(match && game.lastHand?.reason === 'forfeit');
   let payments = $derived(forfeit ? [] : game.payouts);
   let points = $derived(
@@ -40,6 +65,7 @@
       .length,
   );
   let voted = $derived(snapshot.rematchVotes?.includes(viewer) ?? false);
+  let applauded = $derived(snapshot.applause?.includes(viewer) ?? false);
   let celebrate = $derived(fresh && won && !forfeit);
   let heading = $derived(
     winner < 0
@@ -83,14 +109,35 @@
         <div class="crest" aria-hidden="true">
           <img src={cup} alt="" width="248" height="154" />
         </div>
-        <div class="kicker">{forfeit ? 'Partida por abandono' : 'Fin de partida'}</div>
-        <h1 aria-live="polite">{victoryLabel(winner, viewer)}</h1>
+        <div class="kicker">
+          {forfeit
+            ? 'Partida por abandono'
+            : snapshot.tournament
+              ? snapshot.config.players === 4
+                ? 'Torneo de duplas'
+                : 'Partida de torneo'
+              : series
+                ? 'Partida ' + (series.wins[0] + series.wins[1]) + ' de ' + series.bestOf
+                : 'Fin de partida'}
+        </div>
+        <h1 aria-live="polite">{resultTitle}</h1>
         {#if winners}<p class="winners" title={winners}>{winners}</p>{/if}
         <div class="scores" aria-label="Marcador final">
           {#each game.scores as score, team (team)}
+            {const applause = $derived(
+              snapshot.applause?.filter((seat) => seat % 2 !== team).length ?? 0,
+            )}
             {#if team === 1}<span aria-hidden="true">—</span>{/if}
             <div class={{ leading: winner === team }}>
-              <span>{teamLabel(team, viewer)}</span>
+              <span aria-live="polite">
+                {teamLabel(team, viewer)}
+                {#if applause}
+                  <span class="applause">
+                    <HandHeart size={14} />{applause}
+                    <span class="sr-only">{applause === 1 ? 'aplauso' : 'aplausos'}</span>
+                  </span>
+                {/if}
+              </span>
               <strong>{score}</strong>
             </div>
           {/each}
@@ -100,6 +147,9 @@
           <p>Ganó las cartas: {teamLabel(game.handWinner, viewer)}.</p>
         {/if}
       </div>
+      {#if series}
+        <SeriesScore {series} {viewer} />
+      {/if}
     {:else}
       <div class="hand-title">
         <div class="medal" aria-hidden="true">
@@ -164,20 +214,67 @@
     {#if match}
       <div class="actions">
         {#if viewer >= 0}
-          <button class="again" disabled={rematchDisabled || voted} onclick={onrematch}>
-            {#if voted}<Check size={18} />{:else}<RotateCcw size={18} />{/if}
-            {voted ? 'Ya estás listo' : 'Revancha'}
-          </button>
-          <p role="status">
-            {humans > 1 ? votes + ' de ' + humans + ' jugadores listos · ' : ''}Mismos equipos y
-            reglas
-          </p>
+          <div class="result-buttons">
+            {#if snapshot.tournament}
+              <a
+                class="again"
+                href={resolve(`/torneos?c=${encodeURIComponent(snapshot.tournament)}`)}
+              >
+                <Trophy size={18} />Ver torneo
+              </a>
+            {:else}
+              <button class="again" disabled={rematchDisabled || voted} onclick={onrematch}>
+                {#if voted}<Check size={18} />{:else}<RotateCcw size={18} />{/if}
+                {voted
+                  ? 'Ya estás listo'
+                  : seriesComplete
+                    ? 'Nueva serie'
+                    : series
+                      ? 'Siguiente partida'
+                      : 'Revancha'}
+              </button>
+            {/if}
+            {#if snapshot.applause}
+              <button disabled={rematchDisabled || applauded} onclick={onapplaud}>
+                {#if applauded}<Check size={17} />Aplaudiste
+                {:else}<HandHeart size={17} />{humans === 2
+                    ? 'Aplaudir al rival'
+                    : 'Aplaudir a los rivales'}{/if}
+              </button>
+            {/if}
+          </div>
+          {#if snapshot.tournament}
+            <p role="status">Torneo · {snapshot.tournament} · Eliminación directa</p>
+          {:else}
+            <p role="status">
+              {humans > 1 ? votes + ' de ' + humans + ' jugadores listos · ' : ''}{seriesComplete
+                ? 'La nueva serie empieza 0 a 0'
+                : 'Mismos equipos y reglas'}
+            </p>
+          {/if}
         {/if}
-        <div class="links">
+        <div class={['links', { 'with-replay': replayCode }]}>
           {#if game.lastHand}<button aria-label="Ver resumen de la mano" onclick={onrecap}>
-              <BookOpen size={15} />Ver resumen
+              <BookOpen size={15} />{replayCode ? 'Resumen' : 'Ver resumen'}
             </button>{/if}
-          <a href={resolve('/')}><ArrowLeft size={15} />Volver a las mesas</a>
+          {#if replayCode}
+            <a
+              href={resolve(`/repeticiones?c=${encodeURIComponent(replayCode)}`)}
+              aria-label="Ver repetición"
+            >
+              <CirclePlay size={15} />Repetición
+            </a>
+          {/if}
+          {#if snapshot.options?.ranked}
+            <a href={resolve(`/liga?players=${snapshot.config.players}`)}>
+              <Trophy size={15} />Ver liga
+            </a>
+          {:else if snapshot.applause && !snapshot.private}
+            <a href={resolve('/ranking')} aria-label="Copa semanal"><Trophy size={15} />Copa</a>
+          {/if}
+          <a href={resolve('/')} aria-label="Volver a las mesas">
+            <ArrowLeft size={15} />{replayCode ? 'Mesas' : 'Volver a las mesas'}
+          </a>
         </div>
       </div>
     {:else}
@@ -568,6 +665,25 @@
     gap: 10px;
     margin-top: 13px;
   }
+  .result-buttons {
+    display: flex;
+    gap: 7px;
+  }
+  .result-buttons button,
+  .result-buttons a {
+    flex: 1 1 0;
+    padding-inline: 5px;
+  }
+  .applause {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    margin-left: 4px;
+    vertical-align: middle;
+    color: var(--gold);
+    font-size: 12px;
+    font-weight: 800;
+  }
   .actions p {
     font-size: 11px;
     color: #c3d7ca;
@@ -582,6 +698,19 @@
   }
   .links a {
     background: #06282085;
+  }
+  .links.with-replay {
+    gap: 4px;
+  }
+  .links.with-replay > * {
+    padding-inline: 3px;
+    font-size: 12px;
+    gap: 4px;
+  }
+  @container (max-width:398px) {
+    .links.with-replay :global(svg) {
+      display: none;
+    }
   }
   .actions :global(svg) {
     flex: none;

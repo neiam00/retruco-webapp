@@ -5,7 +5,16 @@ export const prerender = Boolean(SITE_ORIGIN);
 
 export const GET: RequestHandler = ({ url }) => {
   const origin = (SITE_ORIGIN || url.origin).replace(/&/g, '&amp;').replace(/</g, '&lt;');
-  const entries = ['/', '/aprender', '/reglas', '/creditos']
+  const entries = [
+    '/',
+    '/aprender',
+    '/reglas',
+    '/ranking',
+    '/torneos',
+    '/liga',
+    '/clubes',
+    '/creditos',
+  ]
     .map((path) => `  <url><loc>${origin}${path}</loc></url>`)
     .join('\n');
   return new Response(

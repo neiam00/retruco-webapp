@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { goto } from '$app/navigation';
+  import { goto, replaceState } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { LobbyFeed } from '#lib/lobby-stream.js';
   import {
@@ -13,6 +13,12 @@
     BookOpen,
     LogOut,
     History,
+    Trophy,
+    GitFork,
+    Shield,
+    Medal,
+    Crown,
+    IdCard,
     Settings,
     Pause,
     Play,
@@ -27,6 +33,8 @@
   import Card from '#lib/components/Card.svelte';
   import PlayerAvatar from '#lib/components/PlayerAvatar.svelte';
   import MatchHistory from '#lib/components/MatchHistory.svelte';
+  import ChallengeDesk from '#lib/components/ChallengeDesk.svelte';
+  import SocialDesk from '#lib/components/SocialDesk.svelte';
   import Wardrobe from '#lib/components/Wardrobe.svelte';
   import { api, ApiError } from '#lib/api.js';
   import {
@@ -46,6 +54,14 @@
   let code = $state('');
   let players = $state(4);
   let target = $state(24);
+  let bestOf = $state(0);
+  let challengesOpen = $state(false);
+  let challengeTarget = $state('');
+  let friendsOpen = $state(false);
+  let friendName = $state('');
+  let tournamentCode = $state<string | null>(null);
+  let clubCode = $state('');
+  let leagueLink = $state('');
   let florRequired = $state(true);
   let privateMatch = $state(false);
   let spectatorsCanSpeak = $state(false);
@@ -124,11 +140,54 @@
     await listingFeed?.refresh();
     if (focusOnError && listError) await focusField('table-list-error');
   }
+  function followInvitation() {
+    if (!user?.registered) return;
+    if (tournamentCode !== null) {
+      void goto(
+        resolve(tournamentCode ? `/torneos?c=${encodeURIComponent(tournamentCode)}` : '/torneos'),
+        { replaceState: true },
+      );
+    } else if (clubCode) {
+      void goto(resolve(clubCode === '1' ? '/clubes' : `/clubes?c=${clubCode}`), {
+        replaceState: true,
+      });
+    } else if (leagueLink) {
+      if (leagueLink === 'PREMIOS') void goto(resolve('/liga?premios=1'), { replaceState: true });
+      else if (leagueLink === '1') void goto(resolve('/liga'), { replaceState: true });
+      else void goto(resolve('/mesa/[code]', { code: leagueLink }), { replaceState: true });
+    } else if (friendName) {
+      friendsOpen = true;
+      replaceState(resolve('/'), {});
+    }
+  }
+
   async function loadSession() {
     sessionFailed = false;
     try {
       user = await api<User | null>('/session');
       ready = true;
+      const params = new URLSearchParams(window.location.search);
+      const code = params.get('torneo')?.toUpperCase();
+      const friend = params.get('amigo')?.toLowerCase();
+      const club = params.get('club')?.toUpperCase() ?? '';
+      const league = params.get('liga')?.toUpperCase() ?? '';
+      clubCode = /^(1|[A-Z0-9]{8})$/.test(club) ? club : '';
+      leagueLink = /^(1|PREMIOS|[A-Z]{4}-[0-9]{4})$/.test(league) ? league : '';
+      tournamentCode = code !== undefined && (!code || /^[A-Z0-9]{8}$/.test(code)) ? code : null;
+      friendName = friend && !usernameError(friend) ? friend : '';
+      if (
+        !user?.registered &&
+        (window.location.hash === '#cuenta' ||
+          tournamentCode !== null ||
+          friendName ||
+          clubCode ||
+          leagueLink)
+      ) {
+        register = window.location.hash === '#cuenta';
+        authOpen = true;
+      }
+      followInvitation();
+      if (user?.registered && params.get('historial') === '1') showHistory();
       if (user) void loadResumable();
     } catch {
       sessionFailed = true;
@@ -238,10 +297,15 @@
         options:
           mode === 'practice'
             ? {
+                bestOf: bestOf || undefined,
                 spectatorsCanSpeak: false,
                 cpuSeats: Array.from({ length: players - 1 }, (_, index) => index + 1),
               }
-            : { spectatorsCanSpeak, cpuSeats: cpuSeats.length ? cpuSeats : undefined },
+            : {
+                bestOf: bestOf || undefined,
+                spectatorsCanSpeak,
+                cpuSeats: cpuSeats.length ? cpuSeats : undefined,
+              },
       });
       await goto(resolve('/mesa/[code]', { code: match.code }));
     });
@@ -296,6 +360,7 @@
         });
         password = '';
         authOpen = false;
+        followInvitation();
         void loadResumable();
       } finally {
         // Siteverify tokens are single-use, including rejected credentials or usernames.
@@ -345,7 +410,7 @@
   <title>Retruco | Truco venezolano online</title>
 </svelte:head>
 
-<LobbyBackdrop paused={motionPaused || authOpen || historyOpen} />
+<LobbyBackdrop paused={motionPaused || authOpen || historyOpen || challengesOpen || friendsOpen} />
 <div class="page-shell lobby-shell">
   <header class="masthead">
     <a href={resolve('/')} class="brand" aria-label="Retruco, inicio">
@@ -370,7 +435,11 @@
       >
         <Settings />
       </Button>
-      <Button href="/reglas" variant="ghost">
+      <Button href={resolve('/ranking')} variant="ghost" aria-label="Copa semanal" class="nav-link">
+        <Trophy class="text-[#ffd170]" />
+        <span class="nav-label">Copa semanal</span>
+      </Button>
+      <Button href="/reglas" variant="ghost" aria-label="Cómo se juega" class="nav-link">
         <BookOpen />
         <span class="nav-label">Cómo se juega</span>
       </Button>
@@ -403,6 +472,9 @@
               statistics = null;
               history = [];
               historyOpen = false;
+              challengesOpen = false;
+              friendsOpen = false;
+              challengeTarget = friendName = '';
               statisticsError = '';
             })}
         >
@@ -448,6 +520,10 @@
             <p class="muted text-sm">
               {match.names.length ? match.names.join(', ') : 'Esperando a tus amigos'} · {match
                 .config.target} piedras
+              {#if match.ranked}
+                · Liga{/if}
+              {#if match.bestOf}
+                · Al mejor de {match.bestOf}{/if}
             </p>
             {#if Date.parse(match.reconnectDeadline) > resumeNow}
               <p class="muted text-sm">
@@ -500,12 +576,66 @@
           <div class="identity">
             <PlayerAvatar name={user.name} />
             <strong>{user.name}</strong>
+            {#if user.registered}
+              <Button
+                href={resolve('/ranking') + '?ficha=mia'}
+                class="profile-shortcut"
+                variant="ghost"
+              >
+                <IdCard /> Mi ficha
+              </Button>
+            {/if}
           </div>
-          <p class="muted text-sm">
-            {user.registered ? 'Tu historial está activado' : 'Jugando como invitado'}
-          </p>
+          {#if user.registered}
+            {#key user.id}
+              <ChallengeDesk
+                name={user.name}
+                bind:open={challengesOpen}
+                bind:target={challengeTarget}
+              />
+            {/key}
+          {:else}
+            <p class="muted text-sm">Jugando como invitado</p>
+          {/if}
         {/if}
         <Wardrobe inline beforeOpen={prepareWardrobe} disabled={!ready || busy} />
+      </div>
+
+      <div class="social-links">
+        {#if user?.registered}
+          {#key user.id}
+            <SocialDesk
+              name={user.name}
+              bind:open={friendsOpen}
+              bind:target={friendName}
+              onchallenge={(opponent) => {
+                challengeTarget = opponent;
+                challengesOpen = true;
+              }}
+            />
+          {/key}
+        {:else}
+          <Button
+            variant="outline"
+            disabled={!ready || busy}
+            onclick={() => {
+              register = false;
+              resetAuthErrors();
+              authOpen = true;
+            }}
+          >
+            <Users />Amigos
+          </Button>
+        {/if}
+        <Button href={resolve('/clubes')} variant="outline" class="club-link">
+          <Shield />Clubes
+        </Button>
+        <Button href={resolve('/torneos')} variant="outline" class="tournament-link">
+          <GitFork class="rotate-180" />Torneos
+        </Button>
+        <Button href={resolve('/liga')} variant="outline" class="league-link">
+          <Medal />Liga
+        </Button>
       </div>
 
       <div class="settings-grid">
@@ -540,6 +670,25 @@
             {/each}
           </div>
         </div>
+      </div>
+      <div class="series-picker">
+        <span class="setting-label">Formato</span>
+        <div class="segmented" role="group" aria-label="Formato de la mesa">
+          {#each [0, 3, 5] as length (length)}
+            <Button
+              variant={bestOf === length ? 'secondary' : 'ghost'}
+              aria-pressed={bestOf === length}
+              onclick={() => (bestOf = length)}
+            >
+              {length ? 'Mejor de ' + length : 'Única'}
+            </Button>
+          {/each}
+        </div>
+        {#if bestOf}
+          <p class="muted text-sm">
+            Gana la serie quien consiga {bestOf === 3 ? 2 : 3} victorias. Cada partida es a {target} piedras.
+          </p>
+        {/if}
       </div>
       <details class="room-options">
         <summary>Opciones de mesa <ChevronDown size={16} /></summary>
@@ -623,6 +772,8 @@
       </Button>
       <p class="muted text-sm practice-note">
         Sin espera · {players === 2 ? '1 vs 1' : '2 vs 2'} · {target} piedras
+        {#if bestOf}
+          · Al mejor de {bestOf}{/if}
       </p>
       <Button href={resolve('/aprender')} variant="link" class="w-full">
         <BookOpen />Aprender jugando
@@ -766,10 +917,15 @@
                 <PlayerAvatar name={table.host} />
                 <div>
                   <strong>Mesa de {table.host}</strong>
+                  {#if table.ranked}<span class="rated">
+                      <Medal size={15} /> Liga · Con cuenta
+                    </span>{/if}
                   <p class="muted text-sm">
                     {table.players}/{table.capacity} jugadores · {table.target} piedras · {table.florRequired
                       ? 'Flor por derecho'
                       : 'Flor libre'}
+                    {#if table.bestOf}
+                      · Al mejor de {table.bestOf}{/if}
                   </p>
                   {#if table.cpuPlayers}
                     <span class="pill">
@@ -798,6 +954,40 @@
             </article>
           {/each}
         {/if}
+      </div>
+      <div class="competitions">
+        <a class="cup-teaser" href={resolve('/ranking')} aria-label="Explorar la Copa semanal">
+          <Trophy size={22} />
+          <div>
+            <strong>Copa semanal</strong>
+            <p>Sube en la clasificación y consigue insignias.</p>
+          </div>
+          <ArrowRight size={18} />
+        </a>
+        <a class="cup-teaser knockout" href={resolve('/torneos')} aria-label="Explorar torneos">
+          <GitFork size={22} class="rotate-180" />
+          <div>
+            <strong>Torneos</strong>
+            <p>Organiza un torneo individual o por parejas.</p>
+          </div>
+          <ArrowRight size={18} />
+        </a>
+        <a class="cup-teaser league" href={resolve('/liga')} aria-label="Jugar en la liga">
+          <Medal size={22} />
+          <div>
+            <strong>Liga mensual</strong>
+            <p>Juega por puntos y asciende de división.</p>
+          </div>
+          <ArrowRight size={18} />
+        </a>
+        <a class="cup-teaser hall" href={resolve('/liga?salon=1')} aria-label="Salón de la fama">
+          <Crown size={22} />
+          <div>
+            <strong>Salón de la fama</strong>
+            <p>Conoce a los campeones de liga y torneos.</p>
+          </div>
+          <ArrowRight size={18} />
+        </a>
       </div>
       <div class="rule-teaser">
         <BookOpen size={22} />
@@ -828,9 +1018,17 @@
       <Dialog.Title>
         {register ? 'Crear una cuenta' : 'Iniciar sesión'}
       </Dialog.Title><Dialog.Description>
-        {register
-          ? 'Crea una cuenta para llevar tu historial a cualquier dispositivo.'
-          : 'Entra con tu usuario y contraseña.'}
+        {tournamentCode !== null
+          ? 'Entra con tu cuenta para continuar al torneo.'
+          : clubCode
+            ? 'Entra con tu cuenta para continuar a los clubes.'
+            : leagueLink
+              ? 'Entra con tu cuenta para jugar en la liga.'
+              : friendName
+                ? 'Entra con tu cuenta para agregar a ' + friendName + '.'
+                : register
+                  ? 'Guarda tu historial y participa en la Copa semanal con tus victorias en mesas públicas.'
+                  : 'Entra con tu usuario y contraseña.'}
       </Dialog.Description>
     </Dialog.Header>
     <form
@@ -956,6 +1154,12 @@
     height: 33px;
     font-size: 1.2rem;
   }
+  .username {
+    max-width: 14vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .lobby-grid {
     display: grid;
     grid-template-columns: 360px minmax(0, 1fr);
@@ -1042,11 +1246,58 @@
     min-width: 0;
     overflow-wrap: anywhere;
   }
+  .identity :global(.profile-shortcut) {
+    margin-left: auto;
+    color: var(--primary);
+    font-size: 0.85rem;
+    padding-inline: 6px 0;
+  }
   .identified {
     row-gap: 0;
   }
   .identified :global(.wardrobe-trigger) {
     grid-row: 2;
+  }
+  .social-links {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 9px;
+  }
+  .social-links :global(.cn-button) {
+    padding-inline: 6px;
+  }
+  .social-links :global(.tournament-link) {
+    color: #ffda8d;
+    border-color: #5a5032;
+    background: #332c1c;
+  }
+  .social-links :global(.tournament-link:hover) {
+    background: #473c25;
+  }
+  .social-links :global(.club-link) {
+    background: #1c302b;
+    border-color: #37554e;
+    color: #b6ded5;
+  }
+  .social-links :global(.club-link:hover) {
+    background: #29443d;
+  }
+  .social-links :global(.league-link) {
+    background: #1d2c36;
+    border-color: #385462;
+    color: #b0daf4;
+  }
+  .social-links :global(.league-link:hover) {
+    background: #263f51;
+  }
+  .rated {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    color: #afd9f2;
+    font-size: 0.82rem;
+    font-weight: 750;
   }
   .settings-grid {
     display: grid;
@@ -1075,6 +1326,17 @@
   .segmented :global(button[aria-pressed='true']) {
     color: var(--primary);
     background: #304036;
+  }
+  .series-picker {
+    margin-bottom: 16px;
+  }
+  .series-picker :global(button) {
+    padding-inline: 3px;
+    font-size: 0.82rem;
+  }
+  .series-picker p {
+    margin-top: 8px;
+    line-height: 1.5;
   }
   .room-options {
     margin: 0 0 18px;
@@ -1307,6 +1569,52 @@
   .table-row strong {
     overflow-wrap: anywhere;
   }
+  .competitions {
+    margin: 14px 0 16px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  @media (max-width: 969px) and (min-width: 761px), (max-width: 550px) {
+    .competitions {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  .cup-teaser {
+    padding: 14px 12px;
+    background: #1d2c23;
+    border: 1px solid #354b3a;
+    border-radius: 12px;
+    color: #ffda8d;
+    font-size: 0.9rem;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 14px;
+  }
+  .knockout {
+    background: #2c291f;
+    border-color: #54482e;
+  }
+  .cup-teaser.league {
+    background: #1d2c36;
+    border-color: #385462;
+    color: #b0daf4;
+  }
+  .cup-teaser.hall {
+    background: #2b2420;
+    border-color: #564536;
+    color: #ffcd99;
+  }
+  .cup-teaser:hover {
+    background: var(--accent);
+  }
+  .cup-teaser p {
+    color: var(--muted-foreground);
+    margin-top: 3px;
+    line-height: 1.5;
+    font-size: 0.81rem;
+  }
   .rule-teaser {
     display: flex;
     align-items: center;
@@ -1370,6 +1678,15 @@
     margin: 8px 0 0;
   }
   @media (max-width: 1000px) {
+    .masthead nav {
+      gap: 3px;
+    }
+    .masthead :global(.nav-link) {
+      padding-inline: 8px;
+    }
+    .username {
+      display: none;
+    }
     .lobby-shell {
       width: calc(100% - 40px);
     }
@@ -1396,10 +1713,14 @@
     }
     .masthead {
       min-height: 68px;
+      gap: 4px;
     }
-    .nav-label,
-    .username {
+    .nav-label {
       display: none;
+    }
+    .masthead :global(.nav-link) {
+      min-width: 44px;
+      padding-inline: 0;
     }
     .masthead nav {
       gap: 2px;
@@ -1407,6 +1728,17 @@
     .masthead > .brand {
       font-size: 0;
       gap: 0;
+    }
+  }
+  @media (max-width: 375px) {
+    .masthead nav {
+      gap: 0;
+    }
+    .masthead :global(.avatar) {
+      display: none;
+    }
+    .masthead .brand-mark {
+      width: 24px;
     }
   }
   @media (max-width: 480px) {

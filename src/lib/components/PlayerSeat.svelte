@@ -1,9 +1,11 @@
 <script lang="ts">
   import { Layers } from '@lucide/svelte';
   import PlayerAvatar from '#lib/components/PlayerAvatar.svelte';
+  import type { Emblem } from '#lib/protocol.js';
 
   let {
     name,
+    emblem,
     team,
     remaining = 3,
     active = false,
@@ -14,6 +16,7 @@
     announcement = '',
   }: {
     name: string;
+    emblem?: Emblem;
     team: string;
     remaining?: number;
     active?: boolean;
@@ -26,7 +29,7 @@
 </script>
 
 <div class={['player-seat', { active, answering }]}>
-  {#if showAvatar}<PlayerAvatar {name} size={38} />{/if}
+  {#if showAvatar}<PlayerAvatar {name} {emblem} size={38} />{/if}
   <div class="identity">
     <strong>{name}{self ? ' · Tú' : ''}</strong>
     <span>

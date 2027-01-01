@@ -1,5 +1,6 @@
 <script lang="ts">
   import { appearanceFields, defaultAppearance } from '#lib/appearance.js';
+  import SeasonMark from './SeasonMark.svelte';
   import { Button } from '#lib/components/ui/button/index.js';
   import type { Snapshot } from '#lib/protocol.js';
   import type { WardrobePreview } from '#lib/table3d/wardrobe-preview.js';
@@ -95,7 +96,10 @@
               aria-pressed={selected.id === seat.id}
               onclick={() => select(seat.id, seat.index)}
             >
-              <strong>{seat.name}</strong>
+              <strong>
+                {#if seat.emblem}<SeasonMark emblem={seat.emblem} size={18} />{/if}
+                {seat.name}
+              </strong>
               <span>{shirts[seat.outfit.shirt]}{seat.cpu ? ' · CPU' : ''}</span>
             </Button>
           {/each}

@@ -27,6 +27,7 @@
   } from '#lib/sound-settings.js';
   import VoiceControls from '#lib/components/VoiceControls.svelte';
   import InviteDialog from '#lib/components/InviteDialog.svelte';
+  import SocialDesk from '#lib/components/SocialDesk.svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import {
@@ -66,6 +67,7 @@
   import CantoHistory from '#lib/components/CantoHistory.svelte';
   import HandRecap from '#lib/components/HandRecap.svelte';
   import TableResult from './TableResult.svelte';
+  import SeriesScore from './SeriesScore.svelte';
   import FeltTable from '#lib/components/FeltTable.svelte';
   import Table3D from '#lib/components/Table3D.svelte';
   import TableRenderSettings from '#lib/components/TableRenderSettings.svelte';
@@ -117,6 +119,12 @@
   let copied = $state<'code' | 'invite' | null>(null);
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
   let inviteOpen = $state(false);
+  let friendsOpen = $state(false);
+  // An expired room clears the game snapshot. Keep the route back to its draw.
+  let tournamentCode = $state('');
+  const returnTo = $derived(
+    tournamentCode ? (`/torneos?c=${encodeURIComponent(tournamentCode)}` as const) : '/',
+  );
   let inviteTrigger: HTMLElement | null = null;
   let disconnectedAt = $state<number | null>(null);
   let hierarchyOpen = $state(false);
@@ -816,6 +824,8 @@
           showCanto(joining ? null : snapshot, incoming);
           stageOutcome(joining ? null : snapshot, incoming);
           snapshot = incoming;
+          tournamentCode = incoming.tournament ?? '';
+          if (incoming.state) friendsOpen = false;
           if (incoming.config.players !== 4) signalsOpen = false;
           void tick().then(() => {
             if (
@@ -840,7 +850,7 @@
           busy = false;
           cpu.update(updating ? undefined : (payload.cpu as CPUWork | undefined));
           if (leaving && (incoming.seat < 0 || incoming.state?.phase === 'match_over')) {
-            void goto(resolve('/'));
+            void goto(resolve(returnTo));
           }
         } else if (payload.type === 'pose_ready') {
           poseReady = true;
@@ -848,7 +858,7 @@
           receivePose(payload);
         } else if (payload.type === 'room_closed') {
           roomClosed = true;
-          void goto(resolve('/'));
+          void goto(resolve(returnTo));
         } else if (payload.type === 'error') {
           // Keep the existing deployment notice through temporary admission
           // failures while the server restarts, just like failed HTTP retries.
@@ -959,7 +969,8 @@
           throw cause;
         }
       }
-      if (seat !== undefined) await api(`/matches/${code}/join`, { seat });
+      if (seat !== undefined)
+        await api(`/matches/${code}/join`, { seat, ranked: snapshot?.options?.ranked });
       if (socket?.readyState === WebSocket.OPEN) {
         socket.send(JSON.stringify({ perspective: 0 }));
       } else connect();
@@ -1090,6 +1101,7 @@
     return (
       recapOpen ||
       inviteOpen ||
+      friendsOpen ||
       hierarchyOpen ||
       leaveOpen ||
       signalsOpen ||
@@ -1133,7 +1145,7 @@
   }
   async function leave() {
     if (spectator || game?.phase === 'match_over') {
-      await goto(resolve('/'));
+      await goto(resolve(returnTo));
       return;
     }
     leaving = true;
@@ -1242,7 +1254,7 @@
     : undefined}
 >
   <header class="match-header">
-    <a href={resolve('/')} class="brand">
+    <a href={resolve(returnTo)} class="brand">
       <span class="brand-mark">r.</span>
       retruco
     </a>
@@ -1379,11 +1391,15 @@
     <section class="entry-panel">
       <h1>{roomUnavailable ? 'Esta mesa ya no está disponible.' : `Conectando con ${code}…`}</h1>
       <p class="muted">
-        {roomUnavailable
-          ? 'Vuelve al inicio para buscar otra mesa.'
-          : 'Si la mesa no existe, revisa el código de la invitación.'}
+        {roomUnavailable && tournamentCode
+          ? 'Vuelve al torneo para revisar el cruce.'
+          : roomUnavailable
+            ? 'Vuelve al inicio para buscar otra mesa.'
+            : 'Si la mesa no existe, revisa el código de la invitación.'}
       </p>
-      <Button href="/" variant="outline">Volver al inicio</Button>
+      <Button href={resolve(returnTo)} variant="outline">
+        {tournamentCode ? 'Volver al torneo' : 'Volver al inicio'}
+      </Button>
     </section>
   {:else}
     <div class="match-grid">
@@ -1421,7 +1437,16 @@
           </div>
         {/if}
 
-        {#if spectator && !game}
+        {#if !game && snapshot.options?.ranked}
+          <section class="rated-table">
+            <strong>Liga · {snapshot.config.players === 4 ? '2 vs 2' : '1 vs 1'}</strong>
+            <p>Esta partida cambia tus puntos de liga. Si abandonas después de empezar, pierdes.</p>
+            {#if !user.registered}<Button href={resolve(`/?liga=${code}`)}>
+                Entrar con mi cuenta
+              </Button>{/if}
+          </section>
+        {/if}
+        {#if spectator && !game && (!snapshot.options?.ranked || user.registered)}
           <SeatSelector
             {snapshot}
             disabled={busy || !connected}
@@ -1431,11 +1456,22 @@
 
         {#if !game}
           <div class="waiting-character-controls">
+            {#if snapshot.series}
+              <SeriesScore series={snapshot.series} viewer={snapshot.seat} />
+            {/if}
             <WaitingCharacters
               {snapshot}
               showPreview={tableMode === '3d' && !wardrobeOpen}
               onselect={spectator ? perspective : undefined}
             />
+            {#if !spectator && user.registered}
+              <SocialDesk
+                name={user.name}
+                table={code}
+                members={snapshot.seats.map((seat) => seat.name)}
+                bind:open={friendsOpen}
+              />
+            {/if}
             <Wardrobe
               roomCode={spectator ? undefined : code}
               initialAppearance={spectator ? undefined : snapshot.seats[snapshot.seat]?.appearance}
@@ -1447,7 +1483,11 @@
         <div
           class={[
             'table-area',
-            { 'four-player': snapshot.config.players === 4, immersive: sceneReady },
+            {
+              'four-player': snapshot.config.players === 4,
+              immersive: sceneReady,
+              'duel-wait': snapshot.awaitingDuel && !updating,
+            },
           ]}
         >
           {#if game}
@@ -1496,6 +1536,7 @@
                   immersive={sceneReady}
                   fresh={prize?.type === 'result'}
                   onrematch={() => send({ type: 'rematch' })}
+                  onapplaud={() => send({ type: 'applaud' })}
                   onrecap={showRecap}
                   rematchDisabled={!connected || busy || updating}
                 />
@@ -1506,12 +1547,59 @@
           {/if}
         </div>
 
-        {#if game?.phase === 'cutting' && !snapshot.cpuPaused && !snapshot.updating && !snapshot.paused}
+        {#if snapshot.awaitingDuel && !updating}
+          <section
+            class="cutting-panel duel-panel"
+            aria-label={snapshot.options?.ranked
+              ? 'Partida de liga'
+              : snapshot.tournament
+                ? 'Partida de torneo'
+                : 'Reto privado'}
+          >
+            <span class="duel-title">
+              <Swords size={16} />
+              {#if snapshot.options?.ranked}Liga · {snapshot.config.players === 4
+                  ? '2 vs 2'
+                  : '1 vs 1'}
+              {:else if snapshot.tournament}Torneo · {snapshot.tournament}
+              {:else}Reto privado · Al mejor de {snapshot.series?.bestOf}{/if}
+            </span>
+            <h2 role="status">
+              {spectator || snapshot.config.players === 4
+                ? 'Esperando a los jugadores'
+                : 'Esperando a ' + seatName(1 - snapshot.seat)}
+            </h2>
+            <p>
+              {snapshot.options?.ranked
+                ? 'Si falta alguien al vencer el plazo, nadie pierde puntos.'
+                : snapshot.config.players === 4
+                  ? 'El reloj empieza cuando los cuatro estén en la mesa.'
+                  : 'El reloj empieza cuando los dos estén en la mesa.'}
+            </p>
+            {#if snapshot.reconnectDeadline}
+              <span class="cut-countdown">
+                Tiempo para entrar · {Math.max(
+                  0,
+                  Math.ceil((Date.parse(snapshot.reconnectDeadline) - now - offset) / 1000),
+                )} s
+              </span>
+            {/if}
+          </section>
+        {:else if game?.phase === 'cutting' && !snapshot.cpuPaused && !snapshot.updating && !snapshot.paused}
           <section class="table-status cutting-panel" aria-label="Corte del mazo">
             <span class="cut-countdown" aria-label={seconds + ' segundos restantes'}>
               {seconds}s
             </span>
-            <span class="eyebrow">Antes de repartir</span>
+            <span class="eyebrow">
+              {snapshot.series
+                ? 'Partida ' +
+                  (snapshot.series.wins[0] + snapshot.series.wins[1] + 1) +
+                  ' de ' +
+                  snapshot.series.bestOf +
+                  ' · Serie ' +
+                  snapshot.series.wins.join('–')
+                : 'Antes de repartir'}
+            </span>
             <h2>
               {game.turn === snapshot.seat
                 ? 'Te toca partir.'
@@ -1563,7 +1651,11 @@
               <div class="hand-heading">
                 <div class="hand-value">
                   <span class="eyebrow">
-                    {spectator ? `Mano de ${seatName(snapshot.perspective)}` : 'Tus cartas'}
+                    {spectator && snapshot.options?.ranked
+                      ? 'Liga · Cartas privadas'
+                      : spectator
+                        ? `Mano de ${seatName(snapshot.perspective)}`
+                        : 'Tus cartas'}
                   </span>
                   {#if game.holding}
                     <p>
@@ -1916,6 +2008,9 @@
             <span>Mano {game.handNumber}</span>
           {/if}
         </div>
+        {#if game && snapshot.series}
+          <SeriesScore series={snapshot.series} viewer={snapshot.seat} />
+        {/if}
         {#if sceneReady}<h3 class="details-section-title">Vista y cámara</h3>{/if}
         <TableRenderSettings
           mode={tableMode}
@@ -2018,7 +2113,18 @@
     </div>
   {/if}
 </div>
-{#if inviteOpen}<InviteDialog {code} onclose={closeInvite} />{/if}
+{#if inviteOpen}
+  <InviteDialog
+    {code}
+    onclose={closeInvite}
+    onfriends={user?.registered && snapshot && !game && !spectator
+      ? () => {
+          inviteOpen = false;
+          friendsOpen = true;
+        }
+      : undefined}
+  />
+{/if}
 <Dialog.Root bind:open={recapOpen}>
   <Dialog.Content onCloseAutoFocus={restoreRecapFocus}>
     <Dialog.Header>
@@ -2058,9 +2164,17 @@
   <Dialog.Content>
     <Dialog.Header>
       <Dialog.Title>¿Te vas de la mesa?</Dialog.Title><Dialog.Description>
-        {game && game.phase !== 'match_over' && !spectator
-          ? 'Salir hace que todo tu equipo pierda la partida. Una desconexión, en cambio, mantiene los tiempos de juego.'
-          : 'Puedes volver al inicio cuando quieras.'}
+        {snapshot?.tournament && !spectator && game?.phase !== 'match_over'
+          ? snapshot.config.players === 4
+            ? 'Si sales, tu dupla pierde este cruce y los rivales avanzan en el torneo.'
+            : 'Si sales, pierdes este cruce y tu rival avanza en el torneo.'
+          : snapshot?.awaitingDuel && snapshot.options?.ranked && !spectator
+            ? 'Si sales antes de empezar, se cancela la mesa sin afectar los puntos de liga.'
+            : snapshot?.awaitingDuel && !spectator
+              ? 'Si sales antes de que llegue tu rival, el reto se cancela sin ganador.'
+              : game && game.phase !== 'match_over' && !spectator
+                ? 'Salir hace que todo tu equipo pierda la partida. Una desconexión, en cambio, mantiene los tiempos de juego.'
+                : 'Puedes volver al inicio cuando quieras.'}
       </Dialog.Description>
     </Dialog.Header>
     <div class="row">
@@ -2430,6 +2544,18 @@
     gap: 8px;
     margin: 12px clamp(12px, 3vw, 20px);
   }
+  .rated-table {
+    background: #16344a;
+    color: #d4edff;
+    border: 1px solid #395d72;
+    border-radius: 12px;
+    padding: 12px 16px;
+    margin: 16px;
+    font-size: 0.9rem;
+  }
+  .rated-table :global(a) {
+    margin-top: 10px;
+  }
   .cutting-panel {
     position: absolute;
     top: 50%;
@@ -2456,6 +2582,21 @@
   .cutting-panel h2 {
     font-size: clamp(22px, 3.5dvh, 28px);
     line-height: 1.2;
+  }
+  .duel-wait :global(.table-status.paused) {
+    display: none;
+  }
+  .duel-panel h2 {
+    overflow-wrap: anywhere;
+  }
+  .duel-title {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 750;
+    color: var(--gold);
   }
   .cutting-panel p {
     color: #a7bfaa;

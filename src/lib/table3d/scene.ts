@@ -3,7 +3,7 @@ import { loadRoom } from './room.js';
 import { defaultAppearance } from '#lib/appearance.js';
 import type { CardSound } from '#lib/card-sounds.js';
 import { cardName } from '#lib/cards.js';
-import type { Card, Snapshot } from '#lib/protocol.js';
+import type { Card, Emblem, Snapshot } from '#lib/protocol.js';
 import type { MouthLevel } from '#lib/voice-levels.js';
 import {
   createAvatar,
@@ -268,6 +268,7 @@ export class TableScene {
     private readonly canvas: HTMLCanvasElement,
     quality: Quality,
     private readonly callbacks: Callbacks,
+    emblem?: Emblem,
   ) {
     this.quality = profile[quality];
     this.lowQuality = quality === 'mobile-low';
@@ -284,7 +285,7 @@ export class TableScene {
       this.invalidate();
     });
     this.observer.observe(this.canvas);
-    void this.load().catch(() => this.fail());
+    void this.load(emblem).catch(() => this.fail());
   }
 
   private readonly contextLost = (event: Event) => {
@@ -292,11 +293,11 @@ export class TableScene {
     this.fail();
   };
 
-  private async load() {
+  private async load(emblem?: Emblem) {
     const [room, avatar, texture] = await Promise.allSettled([
       loadRoom(this.lowQuality),
       loadAvatar(),
-      loadCardTexture(),
+      loadCardTexture(emblem),
     ]);
     if (
       this.canceled ||

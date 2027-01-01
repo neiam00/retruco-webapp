@@ -1,7 +1,9 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
+  import { CirclePlay } from '@lucide/svelte';
   import { Button } from '#lib/components/ui/button/index.js';
   import { teamLabel } from '#lib/team-labels.js';
+  import SeriesScore from './SeriesScore.svelte';
   import type { HistoryEntry, Statistics } from '#lib/protocol.js';
 
   let {
@@ -102,7 +104,8 @@
   <article class="history-row">
     <div class="row spread">
       <strong>
-        {entry.roomCode ?? entry.code}{entry.gameNumber && entry.gameNumber > 1
+        {entry.ranked ? 'Liga · ' : ''}{entry.roomCode ?? entry.code}{entry.gameNumber &&
+        entry.gameNumber > 1
           ? ` · Partida ${entry.gameNumber}`
           : ''}
       </strong>
@@ -126,7 +129,13 @@
     {#if entry.finished && !entry.expired && entry.winner >= 0}
       <p class="history-result">
         Ganador: {teamLabel(entry.winner, entry.team ?? -1)} · Equipo {entry.winner + 1}
+        {#if entry.config && entry.scores[entry.winner] < entry.config.target}
+          · Por abandono
+        {/if}
       </p>
+    {/if}
+    {#if entry.series}
+      <SeriesScore series={entry.series} viewer={entry.team ?? -1} />
     {/if}
     <details>
       <summary>Detalles de la partida</summary>
@@ -154,7 +163,15 @@
         {/each}
       </div>
     </details>
-    {#if !entry.finished && !entry.expired}
+    {#if entry.finished && !entry.expired && entry.hasReplay}
+      <Button
+        href={resolve(`/repeticiones?c=${encodeURIComponent(entry.code)}`)}
+        variant="secondary"
+        class="mt-2"
+      >
+        <CirclePlay />Ver repetición
+      </Button>
+    {:else if !entry.finished && !entry.expired}
       <Button
         href={resolve('/mesa/[code]', { code: entry.roomCode ?? entry.code })}
         variant="outline"
