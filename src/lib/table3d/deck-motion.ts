@@ -87,7 +87,8 @@ function hold(p: Paper, side: -1 | 1, weight = 1, open = 0.7, span = 0.042): Dec
   const pos = offset(p, side * span, -0.017, 0.005);
   return {
     ...pos,
-    y: Math.max(pos.y, cloth + 0.043),
+    // The right hand turns farther onto its little-finger edge.
+    y: Math.max(pos.y, cloth + (side === 1 ? 0.047 : 0.043)),
     pitch: p.pitch + 0.095,
     roll: p.angle - side * 0.22,
     weight,
@@ -128,7 +129,7 @@ export const beginSplit = 0.205;
 export function squaredGrip(side: -1 | 1): DeckGrip {
   return {
     x: side * (half - 0.019),
-    y: cloth + 0.041,
+    y: cloth + (side === 1 ? 0.046 : 0.041),
     z: 0.504,
     pitch: flat + 0.16,
     roll: -side * 0.26,

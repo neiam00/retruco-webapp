@@ -7,7 +7,7 @@ import type { Appearance } from '#lib/appearance.js';
 import { damp, seatDistance, type LookAngles } from './camera.js';
 import type { Handling, DeckGrip } from './deck-motion.js';
 import type { Reach } from './card-play.js';
-import { character, SeatMotion } from './seat-motion.js';
+import { bodyGesture, character, SeatMotion } from './seat-motion.js';
 import {
   gripBindPitch,
   gripTransferDuration,
@@ -63,7 +63,6 @@ const xAxis = new THREE.Vector3(1, 0, 0);
 const yAxis = new THREE.Vector3(0, 1, 0);
 const paperEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 const bindPaper = new THREE.Quaternion().setFromAxisAngle(xAxis, -gripBindPitch);
-const paperUp = yAxis.clone().applyQuaternion(bindPaper);
 const inverse = new THREE.Quaternion();
 const adjustment = new THREE.Quaternion();
 const shoulderRotation = new THREE.Quaternion();
@@ -77,6 +76,8 @@ const wristDirection = new THREE.Vector3();
 const wristTarget = new THREE.Vector3();
 const elbowBend = new THREE.Vector3();
 const bendPlane = new THREE.Vector3();
+const lateralAxis = new THREE.Vector3();
+const tableAxis = new THREE.Vector3();
 const pinchPoint = new THREE.Vector3();
 const palmAxis = new THREE.Vector3();
 const forearmAxis = new THREE.Vector3();
@@ -85,20 +86,20 @@ const neutral = new THREE.Quaternion();
 // Angles in radians. The rail pose opens each knuckle from the card
 // grip, fans the fingertips slightly and leaves a soft bend at each PIP.
 const fingerPoses = {
-  Index: { loose: 0.26, extend: { L: 0.335, R: 0.37 }, spread: 0, curl: 0.23 },
-  Middle: { loose: 0.4, extend: { L: 0.565, R: 0.55 }, spread: 0.03, curl: 0.305 },
-  Ring: { loose: 0.55, extend: { L: 0.71, R: 0.55 }, spread: 0.02, curl: 0.34 },
-  Little: { loose: 0.68, extend: { L: 0.66, R: 0.49 }, spread: -0.06, curl: 0.37 },
+  Index: { loose: 0.26, extend: { L: 0.37, R: 0.43 }, spread: 0.045, curl: 0.23, open: 0.28 },
+  Middle: { loose: 0.4, extend: { L: 0.61, R: 0.62 }, spread: 0.01, curl: 0.305, open: 0.25 },
+  Ring: { loose: 0.55, extend: { L: 0.74, R: 0.61 }, spread: -0.015, curl: 0.34, open: 0.21 },
+  Little: { loose: 0.68, extend: { L: 0.66, R: 0.42 }, spread: -0.075, curl: 0.37, open: 0.16 },
 };
 
 function bindArm(model: THREE.Object3D, side: 'L' | 'R') {
   const joint = (name: string) =>
     model.getObjectByName(name + side) ?? model.getObjectByName(`${name}.${side}`);
   const upper = joint('Arm');
+  const clavicle = joint('Clavicle');
   const forearm = joint('Forearm');
   const hand = joint('Hand');
   const grip = joint('Grip');
-  const thumb = joint('Thumb');
   const fingers = joint('Fingers');
   if (!upper || !forearm || !hand || !grip) return;
   const rolls = ['Roll1', 'Roll2', 'Roll3'].flatMap((name, i) => {
@@ -111,29 +112,41 @@ function bindArm(model: THREE.Object3D, side: 'L' | 'R') {
     const base = joint(name + 'Base');
     return node && base ? [{ node, base, pose }] : [];
   });
-  // Swing the thumb out of opposition at its saddle. Convert each
-  // model-space rotation vector to a local offset once at bind time.
-  const thumbInverse = thumb?.getWorldQuaternion(new THREE.Quaternion()).invert();
-  const thumbTurn =
-    side === 'L' ? new THREE.Vector3(0.57, -1.01, -1.57) : new THREE.Vector3(0.703, 0.905, 1.275);
-  const thumbAngle = thumbTurn.length();
+  // The thumb rolls out of opposition at the saddle, then straightens
+  // through the two phalanges. The nail turns with the distal pad.
+  const left = side === 'L';
+  const sign = left ? 1 : -1;
+  const thumb = [
+    { name: 'ThumbBase', x: left ? -0.17 : 0.08, y: -0.43, z: left ? 0.64 : 0.53, open: 0.14 },
+    { name: 'ThumbCurl', x: left ? -0.1 : -0.16, y: -0.75, z: 0.18, open: 0.14 },
+    { name: 'Thumb', x: left ? 0.16 : 0.08, y: -0.28, z: 0.045, open: 0.08 },
+  ].flatMap(({ name, x, y, z, open }) => {
+    const node = joint(name);
+    if (!node) return [];
+    const rest = new THREE.Quaternion().setFromEuler(new THREE.Euler(x, sign * y, sign * z, 'XZY'));
+    return [{ node, rest, open }];
+  });
+  const releaseJoints = [...thumb.map(({ node }) => node), ...curls.map(({ base }) => base)];
+  const shoulderAxis = forearm.position.clone().normalize();
+  const elbowAxis = hand.position.clone().normalize();
   return {
     side,
     upper,
+    clavicle,
+    clavicleBind: clavicle?.quaternion.clone(),
     forearm,
     hand,
     grip,
     curls,
-    joints: [
-      upper,
-      forearm,
-      hand,
-      ...(thumb ? [thumb] : []),
-      ...(fingers ? [fingers] : []),
-      ...curls.flatMap(({ node, base }) => [node, base]),
-    ].map((node) => ({ node, base: node.quaternion.clone() })),
-    shoulderAxis: forearm.position.clone().normalize(),
-    elbowAxis: hand.position.clone().normalize(),
+    joints: [upper, forearm, hand, ...releaseJoints, ...curls.map(({ node }) => node)].map(
+      (node) => ({ node, base: node.quaternion.clone() }),
+    ),
+    shoulderAxis,
+    elbowAxis,
+    elbowBind: forearm.quaternion.clone(),
+    hinge: new THREE.Vector3()
+      .crossVectors(shoulderAxis, elbowAxis.clone().applyQuaternion(forearm.quaternion))
+      .normalize(),
     bindWristInverse: hand.quaternion.clone().invert(),
     palmAxis: (fingers ?? grip).position.clone().normalize(),
     pinchAxis: grip.position.clone().normalize(),
@@ -146,18 +159,7 @@ function bindArm(model: THREE.Object3D, side: 'L' | 'R') {
       .invert()
       .multiply(hand.getWorldQuaternion(new THREE.Quaternion())),
     thumb,
-    fingers,
-    thumbBind: thumb?.quaternion.clone(),
-    fingersBind: fingers?.quaternion.clone(),
-    fingerAxis:
-      fingers && xAxis.clone().applyQuaternion(fingers.getWorldQuaternion(inverse).invert()),
-    thumbAxis: thumbInverse && paperUp.clone().applyQuaternion(thumbInverse),
-    thumbRest:
-      thumbInverse &&
-      new THREE.Quaternion().setFromAxisAngle(
-        thumbTurn.normalize().applyQuaternion(thumbInverse),
-        thumbAngle,
-      ),
+    releaseJoints: releaseJoints.map((node) => ({ node, bind: node.quaternion.clone() })),
     holding: 0,
     gesturing: 0,
     resting: 0,
@@ -165,6 +167,7 @@ function bindArm(model: THREE.Object3D, side: 'L' | 'R') {
     transfer: 1,
     fromRail: false,
     gestureLift: 0,
+    elbowLift: 0,
     rolls,
     contact: new THREE.Vector3(),
     from: new THREE.Vector3(),
@@ -175,15 +178,39 @@ function bindArm(model: THREE.Object3D, side: 'L' | 'R') {
 
 type Arm = NonNullable<ReturnType<typeof bindArm>>;
 
-// Peak lift above the rail in metres. Let the right hand lead the
-// conversation and give the two hands different arcs on a win.
-function gestureHeight(clip: string, left: boolean) {
-  if (clip === 'win') return left ? 0.128 : 0.194;
-  if (left) return 0;
-  if (clip === 'bid') return 0.108;
-  if (clip === 'decline') return 0.058;
-  if (clip === 'accept') return 0.034;
-  return 0;
+// The two fixed arm lengths define a circle of possible elbow positions
+// around the shoulder-to-wrist line. Start below that line and swivel
+// outwards just enough to clear the shirt and, on long reaches, the rail.
+function placeElbow(
+  arm: Arm,
+  distance: number,
+  shoulderWidth: number,
+  raised: number,
+  lift: number,
+) {
+  const along = (arm.upperLength ** 2 - arm.forearmLength ** 2 + distance ** 2) / (2 * distance);
+  const radius = Math.sqrt(Math.max(0, arm.upperLength ** 2 - along ** 2));
+  const sideways = lateralAxis.dot(wristDirection);
+  bendPlane.copy(lateralAxis).addScaledVector(wristDirection, -sideways);
+  const span = radius * bendPlane.length();
+  if (bendPlane.lengthSq() < 1e-8) bendPlane.crossVectors(wristDirection, yAxis);
+  bendPlane.normalize();
+  elbowBend.crossVectors(bendPlane, wristDirection).multiplyScalar(arm.side === 'L' ? 1 : -1);
+
+  // Allow for the widest shirt and the thickness of the upper arm.
+  const clear = (0.237 - shoulderWidth - along * sideways) / Math.max(span, 0.001);
+  let angle = Math.asin(THREE.MathUtils.clamp(clear, 0.245 + 0.11 * raised, 0.91));
+  if (lift) {
+    const vertical = radius * Math.hypot(elbowBend.y, bendPlane.y);
+    const centerY = shoulder.y + along * wristDirection.y;
+    // 56 mm above the rail leaves room for the outside of the bent elbow.
+    const limit =
+      Math.acos(THREE.MathUtils.clamp((centerY - 0.83) / Math.max(vertical, 0.001), -1, 1)) -
+      Math.atan2(bendPlane.y, -elbowBend.y);
+    angle += lift * Math.max(0, Math.min(1.67, limit) - angle);
+  }
+  elbowBend.multiplyScalar(Math.cos(angle)).addScaledVector(bendPlane, Math.sin(angle));
+  elbow.copy(shoulder).addScaledVector(wristDirection, along).addScaledVector(elbowBend, radius);
 }
 
 function poseArm(
@@ -196,7 +223,7 @@ function poseArm(
   reach?: Reach,
   tap = 0,
   work?: DeckGrip,
-  overTable = 0,
+  shrug = 0,
 ) {
   const outward = arm.side === 'L' ? 1 : -1;
   const raised = THREE.MathUtils.smoothstep(arm.gestureLift, 0.01, 0.12);
@@ -204,11 +231,13 @@ function poseArm(
   const { upper, forearm, hand } = arm;
   const returning = reach?.back ?? 0;
   const amount = reach ? 1 - returning * (1 - (target?.amount ?? 0)) : (target?.amount ?? 0);
-  arm.gesturing = snap || reach ? Number(gesture) : damp(arm.gesturing, Number(gesture), dt, 30);
+  const immediate = snap || !!work;
+  arm.gesturing =
+    immediate || reach ? Number(gesture) : damp(arm.gesturing, Number(gesture), dt, 30);
   if (Math.abs(arm.gesturing - Number(gesture)) < 0.002) arm.gesturing = Number(gesture);
   const holding = amount * (1 - arm.gesturing);
   arm.holding =
-    snap || (reach && (returning > 0 || arm.holding > 0.97))
+    immediate || (reach && (returning > 0 || arm.holding > 0.97))
       ? holding
       : damp(arm.holding, holding, dt, 36);
   if (Math.abs(arm.holding - holding) < 0.002) arm.holding = holding;
@@ -218,7 +247,7 @@ function poseArm(
   const rest = target;
   if (reach) target = reach.grip;
   if (target && amount > 0) {
-    if (snap || arm.index === -1) arm.transfer = 1;
+    if (immediate || arm.index === -1) arm.transfer = 1;
     else if (!returning && arm.index !== target.index) {
       arm.fromRail = arm.index === -2;
       arm.from.copy(arm.contact);
@@ -270,24 +299,34 @@ function poseArm(
 
   const relaxed = (1 - arm.holding) * (1 - arm.gesturing);
   const resting = arm.resting * arm.holding;
+  // Let the collarbone carry the shoulder forward with the working hand.
+  // The other shoulder stays low when bracing on the table edge.
+  if (arm.clavicle && arm.clavicleBind) {
+    const extend = THREE.MathUtils.smoothstep(arm.contact.z, 0.42, 0.7) * arm.holding;
+    const forward = 0.044 + 0.19 * extend + 0.09 * (reach?.lean ?? 0) + 0.065 * raised;
+    const lift = shrug + 0.064 * raised + 0.05 * extend - 0.045 * resting;
+    arm.clavicle.quaternion
+      .setFromEuler(paperEuler.set(0, -outward * forward, outward * lift))
+      .multiply(arm.clavicleBind);
+  }
   forearm.quaternion.multiply(
     adjustment.setFromAxisAngle(arm.outwardAxis, 0.42 * outward * relaxed),
   );
   forearm.quaternion.multiply(adjustment.setFromAxisAngle(arm.lowerAxis, 0.12 * relaxed));
   forearm.quaternion.multiply(adjustment.setFromAxisAngle(yAxis, 1.14 * outward * relaxed));
   hand.quaternion.multiply(adjustment.setFromAxisAngle(yAxis, 0.55 * outward * relaxed));
-  const knuckles = 0.32 * opening;
-  if (knuckles && arm.fingers && arm.fingerAxis)
-    arm.fingers.quaternion.multiply(adjustment.setFromAxisAngle(arm.fingerAxis, knuckles));
-  if (arm.thumb && arm.thumbAxis)
-    arm.thumb.quaternion.multiply(
-      adjustment.setFromAxisAngle(arm.thumbAxis, outward * (0.17 * relaxed - 0.27 * opening)),
-    );
-  if (arm.thumb && arm.thumbRest && resting)
-    arm.thumb.quaternion.multiply(
-      adjustment.slerpQuaternions(neutral, arm.thumbRest, resting * (1 - 0.44 * raised)),
-    );
+  // Leave room for the fingertip curl in an empty, unsupported hand.
+  const spread = opening + 0.5 * relaxed;
+  const opposition = resting * (1 - 0.32 * raised) + 0.44 * relaxed;
+  for (const { node, rest, open } of arm.thumb) {
+    if (spread) node.rotateX(open * spread);
+    if (opposition)
+      node.quaternion.multiply(adjustment.slerpQuaternions(neutral, rest, opposition));
+  }
   for (const [finger, { node, base, pose }] of arm.curls.entries()) {
+    // Release from each knuckle. A shared pivot drives the little
+    // finger through the card while the index is lifting away.
+    if (spread) base.rotateX(-pose.open * spread);
     // Keep a loose spread on the rail and turn the fingertips up
     // together as the player lifts the open palm to make a call.
     if (resting) {
@@ -302,6 +341,7 @@ function poseArm(
     if (curl) node.rotateX(curl);
   }
   if (!arm.holding) {
+    arm.elbowLift = 0;
     for (const { node, bind } of arm.rolls) node.quaternion.copy(bind);
     if (amount === 0) arm.index = -1;
     return;
@@ -313,7 +353,9 @@ function poseArm(
   elbowRotation.copy(shoulderRotation).multiply(forearm.quaternion);
   wrist.copy(hand.position).applyQuaternion(elbowRotation).add(elbow);
   wristRotation.copy(elbowRotation).multiply(hand.quaternion);
-  object.getWorldQuaternion(paperRotation).multiply(arm.orientation);
+  object.getWorldQuaternion(paperRotation);
+  tableAxis.set(0, 0, 1).applyQuaternion(paperRotation);
+  paperRotation.multiply(arm.orientation);
   object.localToWorld(pinchPoint.copy(arm.contact));
   wristTarget
     .copy(pinchPoint)
@@ -321,16 +363,17 @@ function poseArm(
   wrist.lerp(wristTarget, arm.holding);
   wristRotation.slerp(paperRotation, arm.holding);
 
-  // Solve the two bone chain at its original lengths. The elbow pole comes
-  // from the animated shoulder and stays fixed during the wrist correction.
-  bendPlane.copy(elbow).sub(shoulder);
-  if (overTable) {
-    // Spread the elbows as the chest comes over the rail. A vertical
-    // elbow pole would drive the forearms down through the wooden rim.
-    object.getWorldQuaternion(adjustment);
-    elbowBend.set(outward * 0.225, -0.034, 0).applyQuaternion(adjustment);
-    bendPlane.lerp(elbowBend, overTable);
-  }
+  // The world matrices above include both the player's seat rotation and
+  // this frame's shoulder movement. Measure clearance from the rib cage.
+  const torso = arm.clavicle?.parent ?? upper.parent!;
+  lateralAxis.setFromMatrixColumn(torso.matrixWorld, 0).normalize().multiplyScalar(outward);
+  const shoulderWidth = elbowBend
+    .copy(shoulder)
+    .sub(wristTarget.setFromMatrixPosition(torso.matrixWorld))
+    .dot(lateralAxis);
+  const origin = tableAxis.dot(wristTarget.setFromMatrixPosition(object.matrixWorld));
+  const ready = work?.weight ?? (reach ? reach.take * (1 - reach.back) : 0);
+  let lift: number;
   for (let pass = 0; ; pass++) {
     wristDirection.copy(wrist).sub(shoulder);
     const distance = THREE.MathUtils.clamp(
@@ -339,13 +382,12 @@ function poseArm(
       arm.upperLength + arm.forearmLength - 0.001,
     );
     wristDirection.normalize();
-    elbowBend
-      .copy(bendPlane)
-      .addScaledVector(wristDirection, -bendPlane.dot(wristDirection))
-      .normalize();
-    const along = (arm.upperLength ** 2 - arm.forearmLength ** 2 + distance ** 2) / (2 * distance);
-    const away = Math.sqrt(Math.max(0, arm.upperLength ** 2 - along ** 2));
-    elbow.copy(shoulder).addScaledVector(wristDirection, along).addScaledVector(elbowBend, away);
+    // Clear the rail immediately on the way out. On the way back let
+    // the elbow settle behind the wrist. Only advance once per frame.
+    const depth = tableAxis.dot(wrist) - origin;
+    const across = Math.max(0.84 * ready, THREE.MathUtils.smoothstep(depth, 0.326, 0.465));
+    lift = snap || arm.elbowLift <= across ? across : damp(arm.elbowLift, across, dt, 14);
+    placeElbow(arm, distance, shoulderWidth, raised, lift);
     wrist.copy(shoulder).addScaledVector(wristDirection, distance);
 
     // At a flat pack the card plane would force a hooked wrist. Rotate
@@ -357,7 +399,7 @@ function poseArm(
     // extra flexion for the pinch on the edge of an upright packet.
     const limit = work
       ? THREE.MathUtils.lerp(0.3, 0.57, work.weight * Math.max(0, Math.cos(work.pronation ?? 0)))
-      : THREE.MathUtils.lerp(1.05, 0.3, resting);
+      : THREE.MathUtils.lerp(1.05, 0.47, resting);
     forearmAxis.copy(wrist).sub(elbow).normalize();
     palmAxis.copy(arm.palmAxis).applyQuaternion(wristRotation);
     const flex = palmAxis.angleTo(forearmAxis);
@@ -370,11 +412,21 @@ function poseArm(
       .sub(wristDirection.copy(arm.grip.position).applyQuaternion(wristRotation));
   }
 
+  arm.elbowLift = lift;
   inverse.copy(shoulderRotation).invert();
   elbowBend.copy(elbow).sub(shoulder).normalize().applyQuaternion(inverse);
   adjustment.setFromUnitVectors(arm.shoulderAxis, elbowBend);
   upper.quaternion.multiply(adjustment);
   shoulderRotation.multiply(adjustment);
+  // Turn the upper arm into the plane of the bend. The elbow hinges in
+  // that plane and the forearm carries the remaining turn of the hand.
+  inverse.copy(shoulderRotation).invert();
+  wristDirection.copy(wrist).sub(elbow).normalize().applyQuaternion(inverse);
+  bendPlane.crossVectors(arm.shoulderAxis, wristDirection).normalize();
+  adjustment.setFromUnitVectors(arm.hinge, bendPlane).slerp(neutral, 1 - arm.holding);
+  upper.quaternion.multiply(adjustment);
+  shoulderRotation.multiply(adjustment);
+  forearm.quaternion.slerp(arm.elbowBind, arm.holding);
   elbowRotation.copy(shoulderRotation).multiply(forearm.quaternion);
   inverse.copy(elbowRotation).invert();
   wristDirection.copy(wrist).sub(elbow).normalize().applyQuaternion(inverse);
@@ -471,9 +523,12 @@ export function createAvatar(asset: AvatarAsset, appearance: Appearance, seat = 
   applyAppearance(appearance);
 
   const head = model.getObjectByName('Head');
+  const spine = model.getObjectByName('Spine');
   const chest = model.getObjectByName('Chest');
   const chestBase = chest?.quaternion.clone();
   const chestY = chest?.position.y ?? 0;
+  let trunkPitch = 0;
+  let trunkYaw = 0;
   const motion = new SeatMotion(seat);
   const jaw = model.getObjectByName('Jaw');
   const eyes = ['L', 'R'].map((side) => {
@@ -623,26 +678,37 @@ export function createAvatar(asset: AvatarAsset, appearance: Appearance, seat = 
       // Pose the torso first. The arm solver then keeps both thumbs at the
       // card corners even as the shoulders rise or the player leans in.
       const lean = handling?.lean ?? reach?.lean ?? 0;
+      const phase = actionDuration ? 1 - actionTime / actionDuration : 1;
+      const reaction = animate && clipName ? bodyGesture(clipName, phase) : undefined;
       // Hinge at the waist to reach a played card without lengthening
       // the bones or forcing the far wrist through the table.
       const overTable = handling?.reach ?? 0;
-      const bend = 0.245 + 0.46 * overTable;
+      const bend = 0.245 + 0.33 * overTable;
       const turn = handling?.turn ?? (reach?.side ?? 0) * 0.17;
       const watching = liveLook || signalTime > 0 ? 0 : lean;
-      const forward = firstPerson ? 0 : style.lean + (acting?.lean ?? 0);
-      const shoulderTurn = firstPerson ? 0 : style.twist + (acting?.twist ?? 0);
+      const forward = firstPerson ? 0 : style.lean + (acting?.lean ?? 0) + (reaction?.lean ?? 0);
+      const shoulderTurn = firstPerson
+        ? 0
+        : style.twist + (acting?.twist ?? 0) + (reaction?.twist ?? 0);
       if (chest && chestBase) {
         chestBase.copy(chest.quaternion);
         chest.position.y = chestY + (acting?.lift ?? 0);
-        chest.quaternion.multiply(
-          rotation.setFromEuler(
-            look.set(
-              THREE.MathUtils.lerp(forward, bend, lean),
-              THREE.MathUtils.lerp(shoulderTurn, turn, lean),
-              firstPerson ? 0 : style.slope * (1 - lean),
-            ),
-          ),
-        );
+        const pitch = THREE.MathUtils.lerp(forward, bend, lean);
+        const yaw = THREE.MathUtils.lerp(shoulderTurn, turn, lean);
+        // A rapid bottom deal changes the hand target several times per
+        // second. Keep the weight of the torso behind the faster wrist.
+        trunkPitch = snapGrip || !animate ? pitch : damp(trunkPitch, pitch, dt, 22);
+        trunkYaw = snapGrip || !animate ? yaw : damp(trunkYaw, yaw, dt, 16);
+        const roll = firstPerson ? 0 : (style.slope + (acting?.sway ?? 0)) * (1 - lean);
+        chest.quaternion.multiply(rotation.setFromEuler(look.set(trunkPitch, trunkYaw, roll)));
+        // Keep the seat planted. The lumbar spine carries most of a reach
+        // while the upper back contributes more of a turn or a shrug.
+        if (spine) {
+          spine.quaternion.setFromEuler(
+            look.set(0.71 * trunkPitch - 0.032 * (1 - lean), trunkYaw * 0.39, roll * 0.58),
+          );
+          chest.quaternion.premultiply(inverse.copy(spine.quaternion).invert());
+        }
       }
       const releasing = clipName === 'fold' || clipName === 'deal';
       const brace = releasing
@@ -685,10 +751,6 @@ export function createAvatar(asset: AvatarAsset, appearance: Appearance, seat = 
       }
       // Keep free hands under the same constraints as the card hand. The
       // shoulder track leads a call or celebration, with a softer wrist accent.
-      const phase = actionDuration ? 1 - actionTime / actionDuration : 1;
-      const accent =
-        THREE.MathUtils.smoothstep(phase, 0, 0.38) *
-        (1 - THREE.MathUtils.smoothstep(phase, 0.53, 1));
       for (const arm of arms) {
         for (const { node, base } of arm.joints) base.copy(node.quaternion);
         const left = arm.side === 'L';
@@ -699,22 +761,19 @@ export function createAvatar(asset: AvatarAsset, appearance: Appearance, seat = 
         const atRail = grips !== undefined || (!left && style.fan.singleHand);
         // A baked celebration opens the fingers. At the table the actual
         // grip decides whether they can open, even on an early win.
-        if (atRail) {
-          if (arm.thumb && arm.thumbBind) arm.thumb.quaternion.copy(arm.thumbBind);
-          if (arm.fingers && arm.fingersBind) arm.fingers.quaternion.copy(arm.fingersBind);
-        }
+        if (atRail) for (const { node, bind } of arm.releaseJoints) node.quaternion.copy(bind);
         const free = atRail && !grip?.amount && !handling && !reach;
-        const lift = free ? gestureHeight(clipName, left) * accent : 0;
+        const lift = free && reaction ? (left ? reaction.left : reaction.right) : 0;
         arm.gestureLift = snap || grip?.amount ? 0 : damp(arm.gestureLift, lift, dt, 23);
         if (atRail && !grip?.amount) {
           const tap = left ? 0 : (acting?.tap ?? 0);
           const h = arm.gestureLift;
           const side = left ? -1 : 1;
-          restingHand.x = (left ? -0.183 : 0.154) + style.fan.x * 0.16 + side * 0.16 * h;
+          restingHand.x = (left ? -0.183 : 0.154) + style.fan.x * 0.16 + side * 0.31 * h;
           // While the other arm reaches across the table, the shoulder
           // tips forward. Let the trailing fingertips skim the raised rim.
-          restingHand.y = (left ? 0.755 : 0.76) + 0.003 * tap + 0.005 * overTable + h;
-          restingHand.z = (left ? 0.569 : 0.566) - 0.31 * h;
+          restingHand.y = (left ? 0.759 : 0.764) + 0.003 * tap + 0.005 * overTable + h;
+          restingHand.z = (left ? 0.569 : 0.566) - 0.19 * h + 1.8 * h * h;
           restingHand.roll = side * ((left ? 1.97 : 1.64) - 1.76 * Math.sin(8 * h));
           restingHand.pitch = (left ? 0.39 : 0.31) + 0.055 * tap - 3.15 * h;
           grip = restingHand;
@@ -741,11 +800,11 @@ export function createAvatar(asset: AvatarAsset, appearance: Appearance, seat = 
           grip,
           !atRail && !work && !placing && gesture && !grip?.amount,
           dt,
-          snap || !!work,
+          snap,
           placing,
           acting?.tap,
           work,
-          overTable,
+          (acting?.shoulder ?? 0) + (reaction?.shrug ?? 0),
         );
       }
       snapGrip = false;

@@ -73,7 +73,7 @@ function faceDown(p: Paper, seat: number, index: number): MovingCard {
 function press(p: Paper, side: -1 | 1, span = 0.032, near = 0.023): DeckGrip {
   return {
     x: p.x + side * span,
-    y: p.y + (side === -1 ? 0.0177 : 0.022),
+    y: p.y + (side === -1 ? 0.019 : 0.0245),
     z: p.z + near,
     pitch: flat,
     roll: -side * 0.48,
@@ -284,7 +284,10 @@ function deliverPile(plan: Collection, seat: number, local: Paper, hands: Gather
   const sendUntil = start + 0.119;
   const follow = send(local, target, Math.min(t, sendUntil), start, arrive);
   const withdraw = ease(t, sendUntil, sendUntil + 0.277);
-  const forward = ease(t, start - 0.19, sendUntil) * (1 - withdraw);
+  // The arm lets the pile go first. Unwind the torso over a longer arc
+  // without applying the wrist's withdrawal curve to it a second time.
+  const recover = ease(t, sendUntil + 0.025, sendUntil + 0.47);
+  const forward = ease(t, start - 0.21, sendUntil) * (1 - recover);
   const hand = opposite ? hands.right : hands.left;
   Object.assign(
     hand,
@@ -297,7 +300,7 @@ function deliverPile(plan: Collection, seat: number, local: Paper, hands: Gather
   hand.open += 0.47 * withdraw;
   hand.weight *= 1 - withdraw;
   (opposite ? hands.left : hands.right).weight *= 1 - ease(t, start - 0.07, sendUntil + 0.065);
-  hands.lean = Math.max(hands.lean, forward) * (1 - withdraw);
+  hands.lean = Math.max(hands.lean * (1 - recover), forward);
   hands.reach = Math.max(hands.reach, forward);
   hands.turn += forward * (opposite ? -0.075 : 0.14);
   return { pile, opposite, start, arrive };

@@ -706,6 +706,13 @@ PAPER_UP=Vector((0,-sin(.40),cos(.40)))
 PAPER_FRONT=Vector((0,cos(.40),sin(.40)))
 PAPER_ORIGIN=Vector((0,-372,899))
 FOREARM_ROLL=('Roll1','Roll2','Roll3')
+# Positive-X side of the character, in metres. Tailoring and the skeleton
+# share these landmarks so the cuffs stay square to the humerus.
+SHOULDER=Vector((.177,-.012,1.040))
+ELBOW=Vector((.220,-.047,.760))
+WRIST=Vector((.121,-.274,.850))
+ARM_AXIS=(ELBOW-SHOULDER).normalized()
+FOREARM_AXIS=(WRIST-ELBOW).normalized()
 
 def on_card(x,height,depth):
     return PAPER_ORIGIN+Vector((x,0,0))+PAPER_UP*height+PAPER_FRONT*depth
@@ -726,14 +733,6 @@ def model_hand(side, sign, skin, nail, add_bone):
     def ease(t):
         t=max(0,min(1,t))
         return t*t*(3-2*t)
-
-    def cup_corner(p):
-        # Carry the heel of the palm and thumb web around the outer lower
-        # corner. The distal pads and the wrist stay in their own planes.
-        q=p-PAPER_ORIGIN
-        h=q.dot(PAPER_UP);depth=q.dot(PAPER_FRONT)
-        w=ease((q.x-58)/23)*ease((12-h)/26)*exp(-(depth/24)**2)
-        return p+(Vector((7.5,0,0))-PAPER_UP*7)*w
 
     def sweep(label, points, reference, depth_axis=False):
         # Smooth center lines with independently authored widths and depths.
@@ -756,84 +755,95 @@ def model_hand(side, sign, skin, nail, add_bone):
             normal=tangent.cross(across)
             rings.append([tuple((center+across*width*cos(a*pi/8)+normal*depth*sin(a*pi/8))*.001) for a in range(16)])
         surfaces.append(ringmesh(label,rings,skin))
-        centre_lines[label]=[(cup_corner(p)*.001,max(r)*.001) for p,r in zip(centers,radii)]
+        centre_lines[label]=[(p*.001,max(r)*.001) for p,r in zip(centers,radii)]
 
     def paper_rows(rows):
         return [(*on_card(*row[:3]),*row[3:]) for row in rows]
 
-    # The open fans sit between a thumb and the volar pads. The left wrist
-    # rises under its corner; the right crosses the fan more horizontally.
-    # The shafts are canted together, with the smaller fingers set progressively
-    # lower in the ulnar border of the palm.
+    # Shape the palm around the lower corner in card space. Keep the shafts
+    # in their own planes from the knuckle to the pad. Bending the entire
+    # mesh around the paper also bends the interphalangeal joints sideways.
     if left:
-        # Leave room between the shafts in the closed grip. A voxel bridge
-        # here would pull a web between the ring and little fingers at rest.
-        knuckles=[(109,3,-11),(95,-9,-14),(82,-23,-15),(72,-39,-14)]
-        pips=[(91,25,-9),(71,15,-11),(56,-1,-12),(54,-24,-13)]
-        dips=[(77,39,-6.5),(55,28,-7.0),(40,12,-7.1),(42,-14,-7.1)]
-        tips=[(65,45,-4.6),(43,32,-4.6),(29,18,-4.6),(33,-7,-4.3)]
-        heel=(107,-46,28); palm=(96,-28,0); bridge=(92,-22,-11)
+        knuckles=[(111,1,-12),(99,-14,-15),(87,-28,-16),(78,-43,-14)]
+        pips=[(89,24,-11.5),(72,11,-13),(59,-6,-13.5),(56,-28,-12)]
+        dips=[(73.5,36,-8.6),(54,24,-8.8),(42,6.5,-8.3),(43,-17.5,-7.5)]
+        tips=[(61,43,-6),(40,32,-6),(30,14,-5.9),(33,-10,-5.3)]
+        heel=(110,-48,29); palm=(104,-34,2); bridge=(98,-27,-11)
         radial=(Vector((.68,0,0))+PAPER_UP*.74).normalized()
-        thumb=[(113,-44,27),(102,-33,23),(81,-15,17),(64,-2,12),(55,4,8.5),(44,7,7.2),(38,7.5,6.3),(35,7,5.6)]
+        thumb=[(115,-46,39),(104,-24,32),(86,-9,23),(70,-2,16),
+               (56,3,11.5),(46,6,8.6),(39,7,7.6),(35,7,7)]
     else:
-        knuckles=[(96,4,-12),(91,-13,-15),(88,-31,-15),(88,-48,-14)]
-        pips=[(77,23,-12),(66,1,-13),(60,-19,-13),(68,-42,-14)]
-        dips=[(55,26,-7.2),(45,4,-7.45),(42,-16,-7.3),(53,-36,-8.0)]
-        tips=[(42,24,-4.7),(30,5,-4.7),(29,-14,-4.7),(41,-34,-4.9)]
-        heel=(111,-48,30); palm=(99,-30,0); bridge=(92,-23,-11)
+        knuckles=[(99,2,-12),(95,-17,-15),(94,-35.5,-16),(97,-54,-14)]
+        pips=[(71,17,-11.7),(61,-3.5,-13.2),(60,-24,-13.4),(72,-48,-12)]
+        dips=[(52,23,-8.5),(40,2,-8.8),(41,-19,-8.5),(56,-42,-7.5)]
+        tips=[(38,25,-6),(26,4,-6),(28,-17,-5.9),(44,-38,-5.3)]
+        heel=(112,-49,30); palm=(106,-36,2); bridge=(100,-29,-11)
         radial=(Vector((.12,0,0))+PAPER_UP*.99).normalized()
-        thumb=[(112,-41,28),(99,-28,24),(80,-15,16),(62,-6,11),(53,-3,8.4),(43,0,7.2),(36,1,6.3),(33,1,5.3)]
+        thumb=[(110,-45,38),(99,-24,31),(83,-10,22),(67,-5,15.5),
+               (54,-1,11.5),(44,2,8.6),(37,3,7.6),(33,3,7)]
 
+    # Round the triceps around the back of the elbow. The widest part
+    # of the forearm is just beyond the crook, tapering into the tendons.
     palm_rows=[
-        (180,6,968,39,37),(192,10,919,37,36),(203,14,870,34,33),
-        (209,12,840,32,33),(208,-5,826,36,34),(196,-42,831,37,34),
-        (177,-98,834,33,27),(154,-173,841,27,22),(133,-237,847,23,18),
+        (188,-21,968,44,43),(196,-26,921,47,45),(201,-33,875,48,45),
+        (208,-35,835,44,42),(215,-36,794,37,36),
+        (219,-42,773,36,35),(218,-54,762,38,36),
+        (210,-75,765,42,38),(199,-103,776,43,38),
+        (183,-139,793,39,34),(166,-173,810,34,28),
+        (149,-210,828,28,23),(136,-239,839,24,19),
         (121,-274,850,22,16),
-        (*on_card(*heel),27,17),(*on_card(*palm),33,18),
-        (*on_card(*bridge),33,13)]
-    # A short final section rounds the top of the metacarpal arch, leaving
-    # the individually modelled first phalanges to carry its silhouette.
-    palm_rows.append((*on_card(bridge[0]-3,bridge[1]+1,bridge[2]-2),26,8))
+        (*on_card(*heel),29,17),(*on_card(*palm),34,15),
+        (*on_card(*bridge),31,11),
+        (*on_card(bridge[0]-5,bridge[1]+3,bridge[2]-3),23,7)]
     sweep('Palm',palm_rows,radial)
     # Fan the four metacarpals through the palm and into their own rounded
     # knuckles. The intervening valleys and tapered web spaces stay continuous.
     for i,(x,h,d) in enumerate(knuckles):
         axis=(i-1.5)
         start=(heel[0]-axis*3,heel[1]-axis*5,heel[2]+1)
-        mid=(palm[0]+(x-palm[0])*.63,palm[1]+(h-palm[1])*.65,palm[2]-3)
+        mid=(palm[0]+(x-palm[0])*.68,palm[1]+(h-palm[1])*.71,-3)
         sweep('Metacarpal '+str(i),paper_rows([
-            (*start,8,6.8),(*mid,11.2-i*.37,9.5), (x+1.5,h-1.5,d+.7,10.3-i*.6,8.8-i*.46),
-            (x-3,h+2,d,8.4-i*.52,7.7-i*.4)]),PAPER_FRONT,True)
+            (*start,10,9),(*mid,12.5-i*.4,10.5),(x+2,h-2,d+2,11-i*.5,10-i*.5),
+            (x-4,h+2,d,8.6-i*.5,7.5-i*.4)]),radial)
+        if i:
+            # A shallow, curved valley between neighbouring proximal phalanges.
+            root=(Vector(knuckles[i-1])+Vector(knuckles[i]))*.5
+            reach=(Vector(pips[i-1])+Vector(pips[i]))*.5
+            web=root.lerp(reach,.28 if i<3 else .22)
+            sweep('Web '+str(i),paper_rows([
+                (*root.lerp(Vector(mid),.65),9,7),(*root,10,8),
+                (*web,7,5),(*web.lerp(reach,.12),4,2.2)]),PAPER_FRONT,True)
 
     names=('Index','Middle','Ring','Little')
     sizes=(1,1.04,.95,.79)
     digits={}
     for i,name in enumerate(names):
         mcp,pip,dip,tip=map(Vector,(knuckles[i],pips[i],dips[i],tips[i]))
-        dip.z-=1.0;tip.z-=1.3
         start=mcp+(mcp-pip)*.23+Vector((0,-1,3.2))
         shaft=mcp.lerp(pip,.48); shaft.z-=1.0
         second=pip.lerp(dip,.49); second.z-=.45
         pad=dip.lerp(tip,.63); pad.z=-5.75*sizes[i]-1.7
         cap=dip.lerp(tip,.85); cap.z=-4.75*sizes[i]-1.7
-        profile=[(start,8.6,7.5),(mcp,9.2,8.2),(shaft,8.2,7.05),
-                 (pip,8.55,7.45),(second,7.45,6.55),(dip,7.50,6.55),
-                 (pad,7.25,5.75),(cap,5.75,4.75),(tip,2.0,1.7)]
+        profile=[(start,9.5,8),(mcp,9.8,8.8),(shaft,8.35,7.45),
+                 (pip,8.55,7.65),(second,7.25,6.55),(dip,7.45,6.65),
+                 (pad,7.20,5.75),(cap,5.65,4.75),(tip,1.8,1.65)]
         digits[name]=paper_rows([(*p,w*sizes[i],d*sizes[i]) for p,w,d in profile])
-    digits['Thumb']=paper_rows([(p[0],p[1],p[2]+1.55,w,d) for p,(w,d) in zip(thumb,
-        [(10,9),(14,12),(12,10),(10.5,8.8),(10.3,8.1),(10,7.6),(7.1,6.0),(2.4,2)])])
+    digits['Thumb']=paper_rows([(*p,w,d) for p,(w,d) in zip(thumb,
+        [(14,12),(16,13),(12.5,11.5),(10.3,9.4),(10.6,8.9),(10,8),(7.8,6.5),(2.5,2)])])
     for name,points in digits.items():
         sweep(name,points,PAPER_FRONT,True)
-    # Thenar eminence and the saddle of the thumb web. The triangle withdraws
-    # around the lower outer corner of the paper to leave an open pinch.
+    # Carry the ball of the thumb back into the wrist. Bridge its full
+    # length to the index, thinning the web as it wraps around the card.
     if left:
-        sweep('Hypothenar',paper_rows([(109,-54,31,9,10),(96,-48,14,12,10),
-                                     (86,-43,-1,12,9),(78,-38,-12,9,7)]),radial)
-    sweep('Thenar',paper_rows([(*heel,8.5,7.5),(106,-37,24,15,12),
-                              (95,-25,21,13,10),(85,-19,19,8.6,7.2)]),radial)
-    sweep('Thumb web',paper_rows([(114,-40,26,8,8),(110,-30,16,12,8),
-                                  (106,-19,9,10,6),(103,-7,1,6.5,4.3),
-                                  (102,-3,-4,3.8,3.1)]),radial)
+        sweep('Hypothenar',paper_rows([(109,-54,31,9,10),(97,-49,14,12,10),
+                                     (93,-48,-1,12,9),(80,-43,-12,9,7)]),radial)
+    sweep('Thenar',paper_rows([(117,-65,51,11,10),(108,-45,34,19,16),
+                              (99,-29,25,20,15),(92,-16,21,15,12),
+                              (*thumb[2],10,8)]),radial)
+    index=Vector(knuckles[0])
+    sweep('Thumb web',paper_rows([(111,-36,28,18,12),(108,-23,19,17,13),
+                                  (104,-14,10,16,11),(index.x-1,-7,0,12,9),
+                                  (*index,8,6)]),radial)
 
     hand=merge('Hand sculpture '+side,surfaces)
     for item in surfaces: parts[part].remove(item)
@@ -844,14 +854,30 @@ def model_hand(side, sign, skin, nail, add_bone):
         for key,value in settings.items(): setattr(mod,key,value)
         bpy.ops.object.modifier_apply(modifier=mod.name)
     apply('SMOOTH','Blend the webbing',factor=.68,iterations=5)
-    for v in hand.data.vertices: v.co=cup_corner(v.co*1000)*.001
+    # Round the intersections on the dense mesh before reducing it. Fade
+    # out along each digit so the pads keep their contact with the paper.
+    blend=hand.vertex_groups.new(name='Palm blend')
+    tree=KDTree(sum(len(centre_lines[n]) for n in digits))
+    chain=[]
+    for name in digits:
+        for j,(pt,r) in enumerate(centre_lines[name]):
+            tree.insert(pt,len(chain));chain.append((name,j/3,r))
+    tree.balance()
+    for v in hand.data.vertices:
+        if v.co.y>-.28: continue
+        _,idx,dist=tree.find(v.co)
+        _,t,r=chain[idx]
+        tip=ease(t-1.5)*ease((r+.010-dist)/.010)
+        amount=(1-tip)*ease((-.28-v.co.y)/.04)
+        if amount: blend.add([v.index],amount,'REPLACE')
+    apply('SMOOTH','Soften the palm',factor=.75,iterations=52,vertex_group=blend.name)
     hand.data.update()
     # A dorsal knuckle has a small ridge between two short transverse skin
     # creases. Concentrate these folds on the extensor side of each PIP.
     folds=[]
     for name,points in digits.items():
         j=4 if name=='Thumb' else 3
-        center=cup_corner(Vector(points[j][:3]))*.001
+        center=Vector(points[j][:3])*.001
         axis=(Vector(points[j+1][:3])-Vector(points[j-1][:3])).normalized()
         face=PAPER_FRONT if name=='Thumb' else -PAPER_FRONT
         dorsal=(face-axis*face.dot(axis)).normalized()
@@ -882,18 +908,21 @@ def model_hand(side, sign, skin, nail, add_bone):
     # Long, thin triangles can turn inside out when the forearm rolls.
     # Even out the triangulation around the axis before weighting it.
     strip=[f for f in surface.faces if -.300<f.calc_center_median().y<-.038]
-    bmesh.ops.triangulate(surface,faces=strip)
+    bmesh.ops.triangulate(surface,faces=strip,quad_method='SHORT_EDGE')
     strip=[f for f in surface.faces if -.300<f.calc_center_median().y<-.038]
     edges=[e for e in surface.edges if all(-.300<v.co.y<-.038 for v in e.verts)]
     bmesh.ops.beautify_fill(surface,faces=strip,edges=edges,method='AREA')
     bend=[v for v in surface.verts if v.co.y>-.294]
     for _ in range(3):
         bmesh.ops.smooth_vert(surface,verts=bend,factor=.32,use_axis_x=True,use_axis_y=True,use_axis_z=True)
-    # Smooth the transition from the oval forearm to the palm. Stop
-    # before the knuckles so the finger valleys remain well defined.
-    heel=[v for v in surface.verts if -.345<v.co.y<-.240]
+    # Smooth the transition from the oval forearm to the palm. Use a
+    # lighter pass around the knuckles to keep their valleys defined.
+    heel=[v for v in surface.verts if -.356<v.co.y<-.240]
     for _ in range(4):
         bmesh.ops.smooth_vert(surface,verts=heel,factor=.43,use_axis_x=True,use_axis_y=True,use_axis_z=True)
+    palm=[v for v in surface.verts if v.co.y<-.31 and v.co.x>.075]
+    for _ in range(3):
+        bmesh.ops.smooth_vert(surface,verts=palm,factor=.34,use_axis_x=True,use_axis_y=True,use_axis_z=True)
     surface.normal_update()
     surface.to_mesh(hand.data)
     hand.data.update()
@@ -914,36 +943,40 @@ def model_hand(side, sign, skin, nail, add_bone):
     for face in hand.data.polygons: face.use_smooth=True
     for group in list(hand.vertex_groups): hand.vertex_groups.remove(group)
     roll=('Forearm',*FOREARM_ROLL)
-    sections=[n+j for n in names for j in ('Base','Curl')]
+    sections=[n+j for n in digits for j in ('Base','Curl')]
     groups={name:hand.vertex_groups.new(name=name+'.'+side)
             for name in ('Arm',*roll,'Hand','Thumb',*sections)}
     def sided(p):
         return (sign*p.x,p.y,p.z)
-    for name in names:
-        # Individual knuckles let the free hand relax off the paper
-        # without dragging all the fingers around one shared pivot.
-        mcp,pip,dip=(cup_corner(Vector(digits[name][i][:3]))*.001 for i in (1,3,5))
-        add_bone(name+'Base.'+side,sided(mcp),sided(pip),'Fingers.'+side)
-        add_bone(name+'Curl.'+side,sided(pip),sided(dip),name+'Base.'+side)
-    tree=KDTree(sum(len(centre_lines[n]) for n in digits))
-    chain=[]
+    joints={}
     for name,points in digits.items():
-        for j,(pt,r) in enumerate(centre_lines[name]):
-            tree.insert(pt,len(chain));chain.append((name,j/3,r))
-    tree.balance()
+        # The thumb has an opposable metacarpal, then two phalanges.
+        # Align each pivot with the same centre line that formed its skin.
+        thumb=name=='Thumb'
+        a,b,c,tip=(Vector(points[i][:3])*.001 for i in ((0,2,4,-1) if thumb else (1,3,5,-1)))
+        add_bone(name+'Base.'+side,sided(a),sided(b),('Hand.' if thumb else 'Fingers.')+side)
+        add_bone(name+'Curl.'+side,sided(b),sided(c),name+'Base.'+side)
+        if thumb: add_bone('Thumb.'+side,sided(c),sided(tip),'ThumbCurl.'+side)
+        joints[name]=(a,b,c,(b-a).normalized(),(c-a).normalized(),(tip-b).normalized())
+    crease=(ARM_AXIS+FOREARM_AXIS).normalized()
     for v in hand.data.vertices:
         _pt,idx,dist=tree.find(v.co)
-        name,t,r=chain[idx]
-        distal=ease(t/1.7)*ease((r+.012-dist)/.013)
+        name,_,r=chain[idx]
+        # Signed distances give continuous weights across each joint, even
+        # between widely spaced samples or on the inside of a curved shaft.
+        a,b,c,base_axis,curl_axis,tip_axis=joints[name]
+        thumb=name=='Thumb'
+        reach=(v.co-a).dot(base_axis)
+        distal=ease((reach+.009)/(.042 if thumb else .024))*ease((r+.015-dist)/.012)
         wrist=ease((-.248-v.co.y)/.059)
         finger=wrist*distal
         # A continuous bend across the inside crease and the point of the
         # elbow. The upper skin and the turned cuff travel on the same bone.
-        upper=ease((v.co.z-.824+v.co.y-.018+.046)/.092)*(1-wrist)
+        upper=ease(.5-(v.co-ELBOW).dot(crease)/.098)*(1-wrist)
         groups['Arm'].add([v.index],upper,'REPLACE')
         # Let the radius turn gradually from the elbow to the wrist.
         # Keep the watch and all the skin beneath its strap on one section.
-        along=min(len(FOREARM_ROLL),max(0,(-v.co.y-.044)/.054))
+        along=min(len(FOREARM_ROLL),max(0,((v.co-ELBOW).dot(FOREARM_AXIS)-.03)/.05))
         section=int(along)
         weight=max(0,1-wrist-upper)
         if weight:
@@ -951,33 +984,53 @@ def model_hand(side, sign, skin, nail, add_bone):
             if along>section:
                 groups[roll[section+1]].add([v.index],weight*(along-section),'REPLACE')
         groups['Hand'].add([v.index],wrist-finger,'REPLACE')
-        if name=='Thumb':
-            groups['Thumb'].add([v.index],finger,'REPLACE')
-        else:
-            curl=ease((t-2.45)/1.1)
+        if finger:
+            curl=ease(.5+(v.co-b).dot(curl_axis)/(.031 if thumb else .022))
+            end=ease(.5+(v.co-c).dot(tip_axis)/.014) if thumb else 0
             groups[name+'Base'].add([v.index],finger*(1-curl),'REPLACE')
-            groups[name+'Curl'].add([v.index],finger*curl,'REPLACE')
-    # Blend neighbouring skin weights around the saddle of the thumb
-    # and the finger roots. Preserve the rigid fingertip and nail weights.
+            groups[name+'Curl'].add([v.index],finger*curl*(1-end),'REPLACE')
+            if end: groups['Thumb'].add([v.index],finger*curl*end,'REPLACE')
+    # Diffuse the weights along the surface of the web. Short edges need
+    # closer weights than long ones or they stretch into spikes at rest.
+    # Keep the pads and nails rigid, even where two tips nearly touch.
     neighbours=defaultdict(list)
     for edge in hand.data.edges:
         i,j=edge.vertices
-        neighbours[i].append(j); neighbours[j].append(i)
+        w=1/max((hand.data.vertices[i].co-hand.data.vertices[j].co).length_squared,1e-6)
+        neighbours[i].append((j,w)); neighbours[j].append((i,w))
     weights=[{g.group:g.weight for g in v.groups if g.weight>0} for v in hand.data.vertices]
-    roots=[v.index for v in hand.data.vertices if -.370<v.co.y<-.306]
-    for _ in range(4):
+    roots=[]
+    for v in hand.data.vertices:
+        if v.co.y>-.302: continue
+        _,idx,_=tree.find(v.co)
+        name,t,_=chain[idx]
+        if t>(3 if name=='Thumb' else 4): continue
+        local=neighbours[v.index]
+        total=sum(w for _,w in local)
+        roots.append(v.index)
+        neighbours[v.index]=[(j,.7*w/total) for j,w in local]
+    for _ in range(16):
         softened={}
         for i in roots:
             w=defaultdict(float)
-            local=neighbours[i]
-            for j in local:
+            for j,amount in neighbours[i]:
                 for k,value in weights[j].items():
-                    w[k]+=value*.55/len(local)
-            for k,value in weights[i].items(): w[k]+=value*.45
+                    w[k]+=value*amount
+            for k,value in weights[i].items(): w[k]+=value*.3
             softened[i]=w
         for i,w in softened.items(): weights[i]=w
+    # The web follows the metacarpal. Fade out the thumb's phalanges
+    # towards the palm before keeping the four strongest skin weights.
+    thumb_base=groups['ThumbBase'].index
+    thumb_curl=groups['ThumbCurl'].index
+    _,mcp,_,_,axis,_=joints['Thumb']
     for i in roots:
-        keep=sorted(weights[i].items(),key=lambda item:-item[1])[:4]
+        w=weights[i]
+        if thumb_curl in w:
+            shaft=ease(.5+(hand.data.vertices[i].co-mcp).dot(axis)/.034)
+            w[thumb_base]+=w[thumb_curl]*(1-shaft)
+            w[thumb_curl]*=shaft
+        keep=sorted(w.items(),key=lambda item:-item[1])[:4]
         total=sum(weight for _,weight in keep)
         for g in list(hand.data.vertices[i].groups):
             hand.vertex_groups[g.group].add([i],0,'REPLACE')
@@ -987,8 +1040,8 @@ def model_hand(side, sign, skin, nail, add_bone):
     tone=hand.data.color_attributes.new(name='Pigment',type='BYTE_COLOR',domain='POINT')
     for v in hand.data.vertices:
         x,y,z=v.co
-        cuff=ease((z-.875)/.041)*ease((y+.142)/.055)
-        bend=exp(-((z-.834)/.042)**2-((y+.005)/.033)**2)
+        cuff=ease((z-.840)/.044)*ease((y+.144)/.055)
+        bend=exp(-((z-.764)/.041)**2-((y+.035)/.031)**2)
         _pt,idx,dist=tree.find(v.co)
         name,t,r=chain[idx]
         digit=ease((-y-.295)/.049)*ease((r+.008-dist)/.011)
@@ -1009,14 +1062,14 @@ def model_hand(side, sign, skin, nail, add_bone):
     # distal pad so grazing angles see a shallow keratin plate on the skin.
     for name,points in digits.items():
         thumb=name=='Thumb'
-        start=cup_corner(Vector(points[-4][:3])); end=cup_corner(Vector(points[-1][:3]))
+        start=Vector(points[-4][:3]); end=Vector(points[-1][:3])
         direction=(end-start).normalized()
         face=PAPER_FRONT if thumb else -PAPER_FRONT
         normal=(face-direction*face.dot(direction)).normalized()
         across=direction.cross(normal).normalized()
-        half_width={'Thumb':6.7,'Index':5.55,'Middle':5.75,'Ring':5.15,'Little':4.10}[name]
+        half_width={'Thumb':6.4,'Index':5.3,'Middle':5.55,'Ring':5.0,'Little':4.05}[name]
         length={'Thumb':13.0,'Index':10.6,'Middle':11.4,'Ring':10.5,'Little':8.2}[name]
-        center=end-direction*(length*.59+1.1)
+        center=end-direction*(length*.59+1.7)
         outline=[(-.50,.49),(-.43,.76),(-.31,.93),(-.15,.99),(0,1),(.17,.99),(.32,.94),(.43,.76),(.50,.46)]
         columns=7
         verts=[]
@@ -1024,10 +1077,12 @@ def model_hand(side, sign, skin, nail, add_bone):
             for col in range(columns):
                 f=2*col/(columns-1)-1
                 point=(center+direction*(u*length)+across*(f*w*half_width))*.001
-                hit,surface_normal,_,_=skin_surface.ray_cast(point+normal*.014,-normal,.024)
-                if hit is None: hit,surface_normal,_,_=skin_surface.find_nearest(point+normal*.005)
-                lift=.00047+.00025*(1-f*f)*(1-3.1*u*u)
-                verts.append(tuple(hit+surface_normal*lift))
+                hit,_,_,_=skin_surface.ray_cast(point+normal*.014,-normal,.024)
+                if hit is None: hit,_,_,_=skin_surface.find_nearest(point+normal*.005)
+                # Use one lift direction across the nail bed. Facet normals
+                # can fold the rim back across the cuticle.
+                lift=.00061+.00025*(1-f*f)*(1-3.1*u*u)
+                verts.append(tuple(hit+normal*lift))
         quads=[]
         for row in range(len(outline)-1):
             for col in range(columns-1):
@@ -1089,13 +1144,78 @@ def shirt_front_waves(x,z,base):
     return folds
 
 
+def seated_trousers(cloth,leather,rubber):
+    """Shape the lap against the seat and plant one foot behind the other."""
+    soften(ringmesh('Trouser seat',[contour(w,d,h,.012,exponent=.78,n=20) for h,w,d in
+        [(.461,.131,.095),(.476,.163,.120),(.521,.175,.134),
+         (.561,.167,.125),(.595,.146,.100),(.618,.124,.083)]],cloth))
+    for side in (-1,1):
+        knee=.354+.012*side
+        ankle=.342+.056*side
+        stance=.138+.012*side
+        foot=stance+.014*side
+        # One continuous leg. The long section of the oval turns from
+        # vertical over the thigh to fore-and-aft below the kneecap.
+        rings=[]
+        def section(x,y,z,width,depth,tilt=0,fold=0):
+            ring=[]
+            for j in range(16):
+                a=j*pi/8
+                u=power(cos(a),.88)
+                v=power(sin(a),.88)
+                tuck=fold*(.55+.45*sin(3*a+side))
+                r=v*(depth+tuck)
+                ring.append((side*x+u*(width+tuck),-y-r*sin(tilt),z+r*cos(tilt)))
+            rings.append(ring)
+        # The weight-bearing surface stays flat to the front of the chair.
+        for y,z,w,d,fold in [
+                (-.092,.525,.056,.040,0),(-.014,.541,.084,.079,0),
+                (.093,.539,.084,.077,0),(.125,.536,.082,.074,.004),
+                (.150,.535,.079,.073,-.003),(.168,.534,.078,.072,.003),
+                (.199,.532,.076,.070,0),(.243,.520,.073,.069,0),
+                (knee-.079,.509,.068,.064,0)]:
+            x=.081+(stance-.081)*max(0,(y+.014)/(knee-.065))
+            section(x,y,z,w,d,fold=fold)
+        for j in range(1,6):
+            a=j*pi/10
+            section(stance,knee-.079+.079*sin(a),.430+.079*cos(a),.068-.001*j,.064-.001*j,a)
+        for z,w,d,fold in [
+                (.411,.059,.054,-.004),(.396,.058,.056,.003),(.378,.057,.054,-.002),
+                (.329,.059,.062,0),(.283,.057,.057,0),(.213,.050,.049,0),
+                (.151,.046,.045,0),(.123,.047,.047,.004),(.111,.046,.046,-.002),
+                (.096,.049,.050,.002),(.089,.049,.050,0),(.089,.043,.044,0)]:
+            t=min(1,(.430-z)/.33)
+            section(stance+(foot-stance)*t,knee+(ankle-knee)*t-.012*sin(pi*t),z,w,d,pi/2,fold)
+        soften(ringmesh('Pressed trousers',rings,cloth))
+
+        # Roll the toes out slightly. The welt follows the rounded toe and
+        # narrower heel, while the upper sweeps back over the instep.
+        turn=.17*side+.04
+        def shoe(z,toe,heel,width):
+            ring=[]
+            for j in range(16):
+                a=j*pi/8
+                forward=power(cos(a),.76)
+                x=width*power(sin(a),.8)*(.91+.09*forward)
+                y=(heel-toe-forward*(heel+toe))*.5
+                ring.append((side*foot+x*cos(turn)-y*sin(turn),
+                             -ankle+x*sin(turn)+y*cos(turn),z))
+            return ring
+        sole=soften(ringmesh('Welt',[shoe(0,.186,.057,.055),shoe(.006,.192,.061,.059),
+                                      shoe(.021,.193,.061,.059),shoe(.025,.19,.059,.057)],rubber))
+        sole.data.polygons[0].use_smooth=False
+        soften(ringmesh('Leather upper',[shoe(.021,.187,.057,.056),shoe(.048,.186,.056,.056),
+                                         shoe(.062,.167,.054,.054),shoe(.072,.119,.052,.051),
+                                         shoe(.095,.076,.049,.047),shoe(.118,.040,.040,.04)],leather))
+
+
 def wristwear(base,brass,ink,cream):
     """Fit a watch, bangles or woven cord to the forearm, clear of wrist flexion."""
     global bone_for
     k=1 if base in (0,1) else -1
     bone_for=FOREARM_ROLL[-1]+'.'+('L' if k==1 else 'R')
-    center=Vector((k*.138,-.222,.845))
-    axis=Vector((-.318*k,-1,.089)).normalized()
+    center=Vector((k*.144,-.222,.832))
+    axis=Vector((k*FOREARM_AXIS.x,FOREARM_AXIS.y,FOREARM_AXIS.z))
     # Work in the same section plane as the tapered forearm.
     ref=(Vector((k*.68,0,0))+PAPER_UP*.74 if k==1 else Vector((k*.12,0,0))+PAPER_UP*.99)
     u=(ref-axis*ref.dot(axis)).normalized()
@@ -1104,7 +1224,7 @@ def wristwear(base,brass,ink,cream):
         rings=[]
         for along,thick in rows:
             p=center+axis*along
-            rings.append([tuple(p+u*(.0245-along*.068+thick)*cos(a)+v*(.0198-along*.058+thick)*sin(a))
+            rings.append([tuple(p+u*(.027-along*.12+thick)*cos(a)+v*(.022-along*.103+thick)*sin(a))
                           for a in (j*pi/12 for j in range(24))])
         item=soften(ringmesh(name,rings,mat))
         item.data.polygons[0].use_smooth=item.data.polygons[-1].use_smooth=False
@@ -1112,8 +1232,8 @@ def wristwear(base,brass,ink,cream):
         band('Bridle strap',[(-.011,0),(-.0095,.0025),(.0095,.0025),(.011,0)],ink)
         normal=(u*.67-v*.74).normalized()
         across=axis.cross(normal)
-        face=center+normal*.029
-        soften(tube('Watch bezel',face-normal*.005,face,.021,.020,brass,24))
+        face=center+normal*.030
+        soften(tube('Watch bezel',face-normal*.009,face,.021,.020,brass,24))
         tube('Porcelain dial',face,face+normal*.0008,.0168,.0168,cream,24)
         for j in range(4):
             a=j*pi/2
@@ -1132,6 +1252,44 @@ def wristwear(base,brass,ink,cream):
             band('Inlaid thread',[(mid-.0009,.0022),(mid,.0027),(mid+.0009,.0022)],mat)
 
 
+def ease_between(x,a,b):
+    t=min(1,max(0,(x-a)/(b-a)))
+    return t*t*(3-2*t)
+
+
+def fit_shirt(body,base):
+    """Fit the assembled garment so pleats, pocket and collar move with the cloth."""
+    chest=body.vertex_groups['Chest']
+    waist=body.vertex_groups.new(name='Spine')
+    hips=body.vertex_groups.new(name='Pelvis')
+    shoulders=[body.vertex_groups.new(name='Clavicle.'+s) for s in ('L','R')]
+    breadth=[.152,.093,.118,.147][base]
+    taper=[.014,-.039,.06,.025][base]
+    for v in body.data.vertices:
+        # Wrist accessories share the character variant but follow the radius.
+        if v.groups[0].group!=chest.index: continue
+        x,y,z=v.co
+        # Rib cage, lumbar curve and a little fullness above a seated waist.
+        ribs=exp(-((z-.955)/.118)**2)
+        lap=exp(-((z-.644)/.078)**2)
+        waistline=exp(-((z-.794)/.084)**2)
+        armhole=ease_between(z,.9,1.024)*ease_between(abs(x),.10,.178)
+        v.co.x*=1+breadth*ribs+.076*lap-taper*waistline-.075*armhole
+        v.co.y*=1+.16*ribs+.18*lap+.05*waistline
+        v.co.y+=.006*ribs-.009*lap-.011*exp(-((z-.765)/.12)**2)
+        # Gather the shirt over the lap and pull the upper corners gently
+        # towards the shoulder seams. A short, soft hem stays at the hips.
+        v.co.z+=(.057+.008*sin(18*x+base)*sin(24*y))*(1-ease_between(z,.53,.72))
+        v.co.z-=.009*ease_between(abs(x),.087,.18)*ease_between(z,.935,1.05)
+        hip=1-ease_between(z,.575,.745)
+        upper=ease_between(z,.755,.946)
+        cap=upper*ease_between(abs(x),.075,.18)*ease_between(z,.883,1.034)*.83
+        for group,w in [(hips,hip),(waist,1-hip-upper),(chest,upper-cap),
+                        (shoulders[int(x<0)],cap)]:
+            if w or group==chest: group.add([v.index],w,'REPLACE')
+    body.data.update()
+
+
 def tailoring(shirt,contrast,ivory,gold,skin,nail,add):
     global part,bone_for
     thread=pigment('Topstitch','edc689')
@@ -1139,10 +1297,12 @@ def tailoring(shirt,contrast,ivory,gold,skin,nail,add):
     # The neckline and pockets follow the cloth, including its folds.
     for base,(w,d) in enumerate([(.152,.099),(.170,.113),(.144,.097),(.161,.106)]):
         part='Body'+str(base); bone_for='Chest'
-        rings=[(.53,.88,.91),(.56,.97,.98),(.67,1,1),(.716,1.01,1.017),
+        rings=[(.53,.96,.98),(.545,.99,.99),(.57,1.012,1),(.61,1.023,1.025),
+               (.642,1.019,1.017),(.67,1,1),(.716,1.01,1.017),
                (.758,.971,.98),(.826,.931,.97),(.88,.974,1.01),
                (.934,1.041,1.044 if base==2 else 1.01),(.986,1.071,1),
-               (1.026,1.078,.945),(1.054,.99,.84),(1.083,.72,.63),(1.102,.35,.43)]
+               (1.026,1.083,.947),(1.054,1.048,.84),(1.077,.88,.68),
+               (1.09,.63,.555),(1.102,.35,.43)]
         def dimensions(z):
             for (a,aw,ad),(b,bw,bd) in zip(rings,rings[1:]):
                 if z<=b:
@@ -1165,7 +1325,9 @@ def tailoring(shirt,contrast,ivory,gold,skin,nail,add):
         def braid(name,x1,x2,lower,top,m,lift=.0027):
             levels=[lower]+[z for z in heights if lower<z<top]+[top]
             vertices=[(x,front(x,z,lift),z) for z in levels for x in (x1,x2)]
-            return soften(mesh(name,vertices,[(j,j+1,j+3,j+2) for j in range(0,len(vertices)-2,2)],m))
+            ob=soften(mesh(name,vertices,[(j,j+1,j+3,j+2) for j in range(0,len(vertices)-2,2)],m))
+            if x2<x1: ob.data.flip_normals()
+            return ob
         braid('Placket',-.012,.012,.56,.991,contrast)
         braid('Folded front',-.009,.008,.56,.99,shirt,.0037)
         neckline=[(1.108,.044,.51),(1.094,.046,.71),(1.069,.038,.862),
@@ -1193,13 +1355,16 @@ def tailoring(shirt,contrast,ivory,gold,skin,nail,add):
                 seam.extend([tip.lerp(mid,.111)-Vector((0,.0012,0)),tip.lerp(mid,.147)-Vector((0,.0012,0))])
                 underside.extend([tip,tip+Vector((0,.003,-.0025))])
             shell=ivory if base in (0,3) else contrast
-            soften(mesh('Turned collar',collar,[(j,j+3,j+4,j+1) for j in range(15) if j%3!=2],shell))
-            soften(mesh('Collar edge',underside,strips,contrast))
-            soften(mesh('Collar seam',seam,strips,shirt if base in (0,3) else thread))
+            lapel=soften(mesh('Turned collar',collar,[(j,j+3,j+4,j+1) for j in range(15) if j%3!=2],shell))
+            rim=soften(mesh('Collar edge',underside,strips,contrast))
+            stitch=soften(mesh('Collar seam',seam,strips,shirt if base in (0,3) else thread))
+            if k<0:
+                for ob in (lapel,rim,stitch): ob.data.flip_normals()
             seam=[(k*x,y,z) for x,y,z in [(.044,-d*.51,1.108),(.054,-.027,1.114),
                   (.060,.006,1.116),(.054,.041,1.114),(.035,.064,1.113),(0,.07,1.112)]]
             edge=[point for x,y,z in seam for point in [(x,y,z),(x*1.28,y*1.18,z-.036)]]
-            soften(mesh('Collar stand',edge,[(j,j+1,j+3,j+2) for j in range(0,10,2)],shell))
+            stand=soften(mesh('Collar stand',edge,[(j,j+1,j+3,j+2) for j in range(0,10,2)],shell))
+            if k<0: stand.data.flip_normals()
             for i in range([2,0,3,1][base]):
                 x=k*(.044+i*.009)
                 braid('Pintuck',x,x+k*.0022,.585,.975,contrast)
@@ -1241,31 +1406,32 @@ def tailoring(shirt,contrast,ivory,gold,skin,nail,add):
         # Cut a single sleeve around the actual upper-arm axis, with an
         # inset hem and piping stitched into the same rings. Leave enough
         # bare upper arm for a bent forearm to clear the hem.
-        profile=[(.908,.040),(.906,.046),(.909,.049),(.917,.050),(.922,.051),
-                 (.933,.052),(.936,.052),(.941,.052),(.944,.049),(.956,.053),(.963,.052),
-                 (.988,.056),(1.012,.058),(1.032,.056),(1.048,.048),(1.059,.034),(1.064,.015)]
+        profile=[(.881,.044),(.877,.054),(.881,.059),(.889,.060),(.894,.061),
+                 (.905,.061),(.908,.061),(.914,.061),(.917,.057),(.929,.062),(.941,.061),
+                 (.97,.064),(.992,.067),(1.01,.068),(1.025,.067),
+                 (1.041,.063),(1.055,.055),(1.066,.044),(1.074,.029),(1.078,.011)]
         rings=[]
         for z,r in profile:
-            dx=1.04-z
-            cap=max(0,min(1,(z-.972)/.082))
+            center=SHOULDER+ARM_AXIS*((z-SHOULDER.z)/ARM_AXIS.z)
+            cap=ease_between(z,.993,1.078)
             ring=[]
             for j in range(20):
                 a=j*pi/10
                 # Taper into the seam of the shirt, with shallow folds
                 # running down to the top stitching on the turned hem.
-                crease=min(1,max(0,(z-.939)/.022))*(1-cap)
-                radius=r+crease*(.0018*cos(5*a+dx*13)+.0012*sin(8*a+dx*39))
-                x=k*(.162+.241*dx-cap*cap*.013)+radius*cos(a)
-                y=.083*dx+radius*.96*sin(a)
-                h=z+radius*((.241-.47*cap)*k*cos(a)+.083*sin(a))
+                crease=ease_between(z,.910,.945)*(1-cap)
+                radius=r+crease*(.0026*cos(5*a+z*19)+.0018*sin(8*a-z*28))
+                x=k*(center.x-.017*cap)+radius*cos(a)
+                y=center.y+radius*(1.03+.14*ease_between(z,.921,1.017))*sin(a)
+                h=z+radius*((.154-.28*cap)*k*cos(a)-.125*(1-cap)*sin(a))
                 ring.append((x,y,h))
             rings.append(ring)
         sleeve=soften(ringmesh('Rolled sleeve',rings,shirt))
         # The cloth rolls over the moving shoulder while its top seam is
         # sewn to the yoke. The lower sleeve still follows the arm rigidly.
-        yoke=sleeve.vertex_groups.new(name='Chest')
+        yoke=sleeve.vertex_groups.new(name='Clavicle.'+side)
         for v in sleeve.data.vertices:
-            w=.78*min(1,max(0,(v.co.z-.987)/.079))**2
+            w=ease_between(v.co.z,.944,1.079)*(1-.52*ease_between(k*v.co.x,.164,.247))
             if w:
                 yoke.add([v.index],w,'REPLACE')
                 sleeve.vertex_groups[bone_for].add([v.index],1-w,'REPLACE')
@@ -1681,11 +1847,12 @@ def dress_shading(ob,arms=False):
             if cloth not in ('Shirt','Piping','Ivory','Skin'): continue
             rx=abs(x)
             if arms:
-                dx=rx-.162-.241*(1.04-z)
-                dy=y-.083*(1.04-z)
+                center=SHOULDER+ARM_AXIS*((z-SHOULDER.z)/ARM_AXIS.z)
+                dx=rx-center.x
+                dy=y-center.y
                 # Keep the texture break inside the sleeve seam.
                 u=atan2(dy,dx)*.055
-                seam=exp(-((z-.941-.241*dx-.083*dy)/.007)**2)
+                seam=exp(-((z-.914-.154*dx+.125*dy)/.007)**2)
                 shade=1-.3*seam-.42*min(1,max(0,-dx/.051))**2
             else:
                 u=atan2(x,-y*1.32)*.139
@@ -1710,8 +1877,9 @@ def player():
     brass=pigment('Buttons','f7ad3e',.28); hat=pigment('Panama','d89d5e')
     bones={}
     def add(name,a,b,parent=None): bones[name]=(a,b,parent)
-    add('Pelvis',(0,0,.46),(0,0,.67))
-    add('Chest',(0,0,.67),(0,0,1.115),'Pelvis')
+    add('Pelvis',(0,0,.46),(0,0,.60))
+    add('Spine',(0,0,.60),(0,0,.855),'Pelvis')
+    add('Chest',(0,0,.855),(0,0,1.115),'Spine')
     add('Head',(0,0,1.15),(0,0,1.43),'Chest')
     add('Fringe',(0,0,1.36),(0,0,1.48),'Head')
     add('Jaw',(0,-.139,1.213),(0,-.139,1.227),'Head')
@@ -1722,15 +1890,14 @@ def player():
         add('Eye.'+side,(k*.057,-.121,1.291),(k*.057,-.121,1.321),'Head')
         add('Pupil.'+side,(k*.055,-.141,1.291),(k*.055,-.141,1.303),'Eye.'+side)
         add('Brow.'+side,(k*.05,-.108,1.332),(k*.065,-.120,1.333),'Head')
-        add('Arm.'+side,(k*.162,0,1.04),(k*.214,.018,.824),'Chest')
-        elbow=(k*.214,.018,.824)
-        wrist=(k*.121,-.274,.850)
+        shoulder,elbow,wrist=((k*p.x,p.y,p.z) for p in (SHOULDER,ELBOW,WRIST))
+        add('Clavicle.'+side,(k*.026,0,1.043),shoulder,'Chest')
+        add('Arm.'+side,shoulder,elbow,'Clavicle.'+side)
         add('Forearm.'+side,elbow,wrist,'Arm.'+side)
         for section in FOREARM_ROLL:
             add(section+'.'+side,elbow,wrist,'Forearm.'+side)
         add('Hand.'+side,wrist,(k*.061,-.353,.885),'Forearm.'+side)
         add('Grip.'+side,(k*.045,-.372,.899),(k*.045,-.383,.931),'Hand.'+side)
-        add('Thumb.'+side,(k*.106,-.327,.872),(k*.045,-.363,.898),'Hand.'+side)
         add('Fingers.'+side,(k*.077,-.354,.875),(k*.045,-.382,.900),'Hand.'+side)
     part='Chair'; bone_for=None
     # The bent back rail curves away from the shoulder blades. Turned legs,
@@ -1758,11 +1925,7 @@ def player():
                           for a in (j*pi/6 for j in range(12))])
         soften(ringmesh('Shaped ash rail',rings,chair))
     part='Clothing'; bone_for='Pelvis'
-    for k in (-1,1):
-        tube('Thigh',(k*.100,.032,.506),(k*.154,-.348,.465),.101,.077,trouser,9)
-        tube('Shin',(k*.154,-.348,.465),(k*.153,-.307,.118),.077,.047,trouser,8)
-        oval('Shoe',(k*.153,-.36,.081),(.065,.124,.049),sole)
-        box('Outsole',(k*.153,-.35,.042),(.13,.229,.019),pupil,.025)
+    seated_trousers(trouser,sole,pupil)
     tailoring(shirt,contrast,eye,brass,skin,nail,add)
     portraits(skin,hair,eye,pupil,rose,brass)
     bone_for='Head'
@@ -1811,6 +1974,7 @@ def player():
     meshes={label:merge(label,objs) for label,objs in parts.items()}
     for idx in range(4):
         tint_face(meshes['Head'+str(idx)],idx)
+        fit_shirt(meshes['Body'+str(idx)],idx)
         dress_shading(meshes['Body'+str(idx)])
     dress_shading(meshes['Arms'],True)
     # Occlusion under the chin, continuing into the open shirt.
@@ -1840,7 +2004,7 @@ def player():
     for name,(a,b,parent) in bones.items():
         bone=arm.edit_bones.new(name); bone.head=a; bone.tail=b
         if parent: bone.parent=arm.edit_bones[parent]
-        if 'Curl.' in name or 'Base.' in name: bone.align_roll(PAPER_FRONT)
+        if 'Curl.' in name or 'Base.' in name or name.startswith('Thumb.'): bone.align_roll(PAPER_FRONT)
     bpy.ops.object.mode_set(mode='OBJECT')
     for label,ob in meshes.items():
         if label!='Chair':
@@ -1871,8 +2035,11 @@ def player():
             # Open the pinch on the releasing hand. The support hand retains
             # its curved fingers and keeps the remaining fan above the table.
             release={'deal':1,'play':1,'fold':.9,'cut':.45,'shuffle':.28,'win':.75}.get(name,0)
-            key('Thumb.R',(0,0,1),-26*release)
-            key('Fingers.R',(1,0,0),36*release)
+            for joint,degrees in [('ThumbBase',8),('ThumbCurl',8),('Thumb',5),
+                                  ('IndexBase',-16),('MiddleBase',-14),
+                                  ('RingBase',-12),('LittleBase',-9)]:
+                bone=joint+'.R'
+                key(bone,arm.bones[bone].x_axis,degrees*release)
             key('Arm.L',(1,0,0),left*.60)
             key('Forearm.L',(1,0,0),left*.37)
             key('Hand.L',(0,0,1),-bend*.4)

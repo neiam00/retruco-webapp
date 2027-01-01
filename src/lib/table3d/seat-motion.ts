@@ -19,16 +19,16 @@ const characters = [
   {
     lean: 0.06,
     twist: 0.09,
-    slope: -0.055,
+    slope: -0.03,
     chin: 0.025,
     tilt: -0.025,
     fan: { x: 0.02, height: 0.01, depth: 0, pitch: -0.4, cant: 0.08, spread: 1, singleHand: false },
   },
   // Hunched over a close, low fan. Peers over it and furrows his brows.
   {
-    lean: 0.215,
-    twist: -0.18,
-    slope: 0.086,
+    lean: 0.148,
+    twist: -0.12,
+    slope: 0.045,
     chin: 0.067,
     tilt: -0.038,
     fan: {
@@ -43,9 +43,9 @@ const characters = [
   },
   // Sits back with the fan in her left hand, one shoulder raised.
   {
-    lean: -0.082,
-    twist: 0.15,
-    slope: 0.105,
+    lean: -0.032,
+    twist: 0.11,
+    slope: 0.054,
     chin: -0.02,
     tilt: 0.136,
     fan: {
@@ -60,9 +60,9 @@ const characters = [
   },
   // Shifts his weight to the other hip and rocks a wide fan between hands.
   {
-    lean: 0.105,
-    twist: 0.24,
-    slope: -0.139,
+    lean: 0.089,
+    twist: 0.17,
+    slope: -0.065,
     chin: 0.009,
     tilt: -0.105,
     fan: {
@@ -79,6 +79,57 @@ const characters = [
 
 export function character(base: number) {
   return characters[base] ?? characters[0];
+}
+
+// The weight shift starts before the hand moves and resolves after it.
+// One phase per action keeps the accents independent of the frame rate.
+export function bodyGesture(clip: string, phase: number) {
+  const draw = envelope(phase, 0.13, 0.13, 0.2);
+  const push = envelope(phase - 0.08, 0.26, 0.35, 0.57);
+  const lead = envelope(phase - 0.12, 0.24, 0.36, 0.48);
+  const follow = envelope(phase - 0.2, 0.27, 0.36, 0.44);
+  switch (clip) {
+    case 'win':
+      return {
+        lean: 0.06 * draw - 0.105 * push,
+        twist: 0.07 * (lead - follow),
+        shrug: 0.092 * push,
+        left: 0.125 * follow,
+        right: 0.186 * lead,
+      };
+    case 'lose':
+      return {
+        lean: 0.121 * follow,
+        twist: -0.048 * push,
+        shrug: -0.112 * follow,
+        left: 0,
+        right: 0,
+      };
+    case 'bid':
+      return {
+        lean: 0.05 * push - 0.025 * draw,
+        twist: 0.088 * lead,
+        shrug: 0.053 * push,
+        left: 0,
+        right: 0.11 * lead,
+      };
+    case 'decline':
+      return {
+        lean: -0.063 * push,
+        twist: -0.074 * lead,
+        shrug: 0.038 * lead,
+        left: 0,
+        right: 0.058 * follow,
+      };
+    case 'accept':
+      return {
+        lean: 0.044 * push,
+        twist: 0.022 * lead,
+        shrug: -0.036 * follow,
+        left: 0,
+        right: 0.034 * lead,
+      };
+  }
 }
 
 // A seat has its own rhythm. Only the presence of a fan and public calls
@@ -146,7 +197,8 @@ export class SeatMotion {
   ) {
     const t = (this.clock += dt);
     const p = this.phase;
-    const breath = Math.sin(t * (1.5 + 0.08 * this.seat) + p);
+    const cycle = t * (1.5 + 0.08 * this.seat) + p + 0.23 * Math.sin(t * 0.65 + base);
+    const breath = Math.sin(cycle) + 0.13 * Math.sin(2 * cycle);
     const shift = Math.sin(t * 0.83 + p) * Math.sin(t * 0.49 + p);
     const blinkCycle = 3.55 + 0.31 * this.seat;
     const blinkTime = (t + this.seat * 1.41 + 0.23 * Math.sin(t * 0.79 + p)) % blinkCycle;
@@ -199,7 +251,9 @@ export class SeatMotion {
     const incline = base === 2 ? habit : 0;
     const aside = base === 3 ? habit : 0;
     return {
-      lift: 0.0035 * breath,
+      lift: 0.002 * breath,
+      shoulder: 0.02 * Math.sin(cycle - 0.38) + 0.035 * this.beat,
+      sway: 0.014 * shift + 0.022 * aside - 0.016 * incline,
       lean:
         0.014 * breath +
         0.044 * peer -

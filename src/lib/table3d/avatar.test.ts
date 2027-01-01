@@ -34,7 +34,23 @@ function player(seat: number) {
   const avatar = createAvatar(asset, defaultAppearance(seat), seat);
   const bone = (name: string) => avatar.object.getObjectByName(name)!;
   const facing = () => bone('Head').getWorldDirection(new Vector3());
-  return { avatar, bone, facing };
+  const nailCenter = (joint: string) => {
+    const center = new Vector3();
+    const point = new Vector3();
+    let count = 0;
+    bone('Arms').traverse((mesh) => {
+      if (!(mesh instanceof SkinnedMesh) || mesh.material.name !== 'Nail') return;
+      const { position, skinIndex } = mesh.geometry.attributes;
+      for (let i = 0; i < position.count; i++) {
+        if (mesh.skeleton.bones[skinIndex.getX(i)].name !== joint) continue;
+        center.add(mesh.getVertexPosition(i, point).applyMatrix4(mesh.matrixWorld));
+        count++;
+      }
+    });
+    expect(count, joint).toBeGreaterThan(0);
+    return center.divideScalar(count);
+  };
+  return { avatar, bone, facing, nailCenter };
 }
 
 it('blinks briefly with both eyes, keeping a deliberate wink distinct even during a blink', () => {
@@ -197,7 +213,7 @@ it.each([1, 2, 3])('keeps empty hands clear of the rail and felt at seat %i', (s
 });
 
 it.each([0, 1, 2, 3])('preserves wrist thickness and an open thumb at rest for seat %i', (seat) => {
-  const { avatar, bone } = player(seat);
+  const { avatar, bone, nailCenter } = player(seat);
   avatar.firstPerson(seat === 0);
   avatar.update(1 / 60, undefined, 0, emptyHands);
   avatar.object.updateMatrixWorld(true);
@@ -209,41 +225,22 @@ it.each([0, 1, 2, 3])('preserves wrist thickness and an open thumb at rest for s
       .normalize();
     let radius = Infinity;
     const point = new Vector3();
-    const thumb = new Vector3();
-    const index = new Vector3();
-    let thumbs = 0,
-      indices = 0;
     bone('Arms').traverse((mesh) => {
-      if (!(mesh instanceof SkinnedMesh)) return;
-      const { position, skinIndex } = mesh.geometry.attributes;
+      if (!(mesh instanceof SkinnedMesh) || mesh.material.name !== 'Skin') return;
+      const { position } = mesh.geometry.attributes;
       for (let i = 0; i < position.count; i++) {
-        mesh.getVertexPosition(i, point).applyMatrix4(mesh.matrixWorld);
-        if (mesh.material.name === 'Skin') {
-          point.sub(wrist);
-          const along = point.dot(axis);
-          if (Math.abs(along) < 0.012)
-            radius = Math.min(radius, point.addScaledVector(axis, -along).length());
-        } else if (mesh.material.name === 'Nail') {
-          const digit = mesh.skeleton.bones[skinIndex.getX(i)].name;
-          if (digit === 'Thumb' + side) {
-            thumb.add(point);
-            thumbs++;
-          }
-          if (digit === 'IndexCurl' + side) {
-            index.add(point);
-            indices++;
-          }
-        }
+        mesh.getVertexPosition(i, point).applyMatrix4(mesh.matrixWorld).sub(wrist);
+        const along = point.dot(axis);
+        if (Math.abs(along) < 0.012)
+          radius = Math.min(radius, point.addScaledVector(axis, -along).length());
       }
     });
     // Sample the deformed skin around the joint. Even a well-aligned
     // skeleton can collapse the mesh when the palm turns down.
     expect.soft(radius, side).toBeGreaterThan(0.012);
     expect.soft(radius, side).toBeLessThan(0.025);
-    expect(thumbs).toBeGreaterThan(0);
-    expect(indices).toBeGreaterThan(0);
-    thumb.divideScalar(thumbs);
-    index.divideScalar(indices);
+    const thumb = nailCenter('Thumb' + side);
+    const index = nailCenter('IndexCurl' + side);
     // In a relaxed hand the thumb sits toward the centre of the table
     // edge and behind the index finger.
     const outward = side === 'L' ? 1 : -1;
@@ -568,7 +565,95 @@ function trackHands(actor: ReturnType<typeof player>) {
 const noCard = { x: 0, y: 0, z: 0, pitch: 0, roll: 0, amount: 0, index: -1 };
 const emptyHands = { left: noCard, right: noCard };
 
-it('keeps idle hands above the rail during calls, results and the last throw', () => {
+it('keeps the fingers aligned across the card backs without sideways kinks', () => {
+  const { avatar, bone, nailCenter } = player(0);
+  avatar.firstPerson(true);
+  const fan = handFan(1, 0.76, 3);
+  const grip = (index: number, side: -1 | 1) => ({
+    ...fanGrip(fan, fanSlot(fan, fanOffset(fan, index, false)), side),
+    index,
+    pitch: fan.pitch,
+    amount: 1,
+  });
+  avatar.update(0, undefined, 0, { left: grip(0, -1), right: grip(2, 1) });
+  avatar.object.updateMatrixWorld(true);
+  // Project onto the paper so a curl towards it doesn't count as a lateral bend.
+  const normal = new Vector3(0, Math.sin(fan.pitch), Math.cos(fan.pitch));
+  for (const side of ['L', 'R']) {
+    for (const finger of ['Index', 'Middle', 'Ring', 'Little']) {
+      const joint = finger + 'Curl' + side;
+      const base = bone(finger + 'Base' + side).getWorldPosition(new Vector3());
+      const middle = bone(joint).getWorldPosition(new Vector3());
+      const distal = nailCenter(joint).sub(middle).projectOnPlane(normal);
+      const proximal = middle.sub(base).projectOnPlane(normal);
+      expect.soft(proximal.angleTo(distal), joint).toBeLessThan(Math.PI / 9);
+    }
+  }
+  avatar.dispose();
+});
+
+it('keeps the skin from pulling into spikes as the hands open on the rail', () => {
+  const { avatar, bone } = player(0);
+  avatar.firstPerson(true);
+  avatar.update(0, undefined, 0, emptyHands);
+  avatar.object.updateMatrixWorld(true);
+  let stretch = 0;
+  bone('Arms').traverse((mesh) => {
+    if (!(mesh instanceof SkinnedMesh) || mesh.material.name !== 'Skin') return;
+    const index = mesh.geometry.index!;
+    const position = mesh.geometry.attributes.position;
+    const bind = Array.from({ length: position.count }, (_, i) =>
+      new Vector3().fromBufferAttribute(position, i),
+    );
+    const posed = bind.map((_, i) => mesh.getVertexPosition(i, new Vector3()));
+    // Compare adjacent skin vertices, even when the joints and nails are
+    // correctly placed. Ignore sub-millimetre detail in the length ratio.
+    for (let i = 0; i < index.count; i++) {
+      const a = index.getX(i);
+      const b = index.getX(i % 3 === 2 ? i - 2 : i + 1);
+      const length = Math.max(0.001, bind[a].distanceTo(bind[b]));
+      stretch = Math.max(stretch, posed[a].distanceTo(posed[b]) / length);
+    }
+  });
+  expect(stretch).toBeGreaterThan(0);
+  expect(stretch).toBeLessThan(3);
+  avatar.dispose();
+});
+
+it('keeps the shirt hem seated when a player leans forward to call', () => {
+  const { avatar, bone } = player(1);
+  avatar.update(0, undefined, 0, emptyHands);
+  avatar.object.updateMatrixWorld(true);
+  const shoulder = bone('ArmR').getWorldPosition(new Vector3());
+  const hem: { mesh: SkinnedMesh; i: number; start: Vector3 }[] = [];
+  bone('Body1').traverse((mesh) => {
+    if (!(mesh instanceof SkinnedMesh) || mesh.material.name !== 'Shirt') return;
+    for (let i = 0; i < mesh.geometry.attributes.position.count; i++) {
+      const start = mesh.getVertexPosition(i, new Vector3()).applyMatrix4(mesh.matrixWorld);
+      if (start.y < 0.61) hem.push({ mesh, i, start });
+    }
+  });
+  expect(hem.length).toBeGreaterThan(0);
+  avatar.play('bid', 0.68);
+  avatar.truco();
+  let lean = 0;
+  let slip = 0;
+  const point = new Vector3();
+  for (let frame = 0; frame < 60; frame++) {
+    avatar.update(1 / 60, undefined, 0, emptyHands);
+    avatar.object.updateMatrixWorld(true);
+    lean = Math.max(lean, bone('ArmR').getWorldPosition(point).z - shoulder.z);
+    for (const { mesh, i, start } of hem) {
+      mesh.getVertexPosition(i, point).applyMatrix4(mesh.matrixWorld);
+      slip = Math.max(slip, point.distanceTo(start));
+    }
+  }
+  expect.soft(lean).toBeGreaterThan(0.03);
+  expect.soft(slip).toBeLessThan(0.01);
+  avatar.dispose();
+});
+
+it('keeps elbows outside the chest and hands above the rail during calls, results and the last throw', () => {
   for (const [seat, clip] of [
     [1, 'bid'],
     [1, 'lose'],
@@ -589,11 +674,21 @@ it('keeps idle hands above the rail during calls, results and the last throw', (
     const motion = trackHands(actor);
     if (!playing) avatar.play(clip, clip === 'bid' ? 0.68 : 1.1);
     if (clip === 'bid') avatar.truco();
+    const chest = actor.bone('Chest');
+    const elbow = new Vector3();
+    let clearanceFromCenter = Infinity;
     for (let i = 0; i <= 83; i++) {
       const reach = playing && i / 60 < returnHand ? reachAt(path, i / 60) : undefined;
       avatar.update(1 / 60, undefined, 0, emptyHands, true, false, reach);
       motion.step(i % 3 === 0);
+      for (const side of ['L', 'R']) {
+        actor.bone('Forearm' + side).getWorldPosition(elbow);
+        chest.worldToLocal(elbow);
+        clearanceFromCenter = Math.min(clearanceFromCenter, side === 'L' ? elbow.x : -elbow.x);
+      }
     }
+    // Allow room for the shirt and the inside of the elbow as the torso turns.
+    expect.soft(clearanceFromCenter, clip).toBeGreaterThan(0.2);
     const { jump, clearance, rotation } = motion.values();
     expect.soft(clearance, clip).toBeGreaterThan(-0.001);
     expect.soft(jump, clip).toBeLessThan(0.045);
